@@ -110,6 +110,52 @@
   color: #21170f !important;
 }
 
+#chat-log .chat-message .qkwm-card .qkwm-actions,
+.chat-message .qkwm-card .qkwm-actions,
+.qkwm-card .qkwm-actions {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.55rem;
+}
+
+#chat-log .chat-message .qkwm-card .qkwm-action-button,
+.chat-message .qkwm-card .qkwm-action-button,
+.qkwm-card .qkwm-action-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 2rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid #8b6a2f;
+  border-radius: 4px;
+  background: rgba(159, 125, 53, .14) !important;
+  color: #21170f !important;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#chat-log .chat-message .qkwm-card .qkwm-action-button:hover:not(:disabled),
+.chat-message .qkwm-card .qkwm-action-button:hover:not(:disabled),
+.qkwm-card .qkwm-action-button:hover:not(:disabled) {
+  border-color: #5f451c;
+  background: rgba(159, 125, 53, .26) !important;
+}
+
+#chat-log .chat-message .qkwm-card .qkwm-action-button:focus-visible,
+.chat-message .qkwm-card .qkwm-action-button:focus-visible,
+.qkwm-card .qkwm-action-button:focus-visible {
+  outline: 2px solid var(--color-border-highlight, #b68f40);
+  outline-offset: 2px;
+}
+
+#chat-log .chat-message .qkwm-card .qkwm-action-button:disabled,
+.chat-message .qkwm-card .qkwm-action-button:disabled,
+.qkwm-card .qkwm-action-button:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+
 .qkwm-dialog {
   padding: 0.75rem;
 }

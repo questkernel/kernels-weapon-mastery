@@ -8,10 +8,11 @@ globalThis.QKA = globalThis.QKA ?? {};
 
 QKWM.ID = "kernels-weapon-mastery";
 QKWM.LEGACY_ID = "weapon-mastery-free";
-QKWM.VERSION = "2.2.0-dev.9";
+QKWM.VERSION = "2.2.0";
 QKWM.SOCKET = `module.${QKWM.ID}`;
-QKWM.ICON = "icons/skills/melee/weapons-crossed-swords-yellow-teal.webp";
+QKWM.ICON = "modules/kernels-weapon-mastery/assets/qk-fantasy-round.webp";
 QKWM.MASTERIES = new Set(["cleave", "graze", "nick", "push", "sap", "slow", "topple", "vex"]);
+QKWM.SOCKET_ACTIONS = new Set(["postGMDetail", "createMasteryEffect", "deleteMasteryEffects", "rollToppleSave"]);
 
 // 2024 PHB defaults. These are used only as a fallback when an enchanted,
 // silvered, or templated copy of a PHB weapon no longer exposes the core
@@ -184,6 +185,12 @@ function selectedValueFromDialogHtml(html, selector) {
 async function fromUuidSafe(uuid) {
   if (!uuid) return null;
   try { return await fromUuid(uuid); }
+  catch { return null; }
+}
+
+function fromUuidSyncSafe(uuid) {
+  if (!uuid) return null;
+  try { return fromUuidSync(uuid); }
   catch { return null; }
 }
 
@@ -551,16 +558,23 @@ async function safeChatMessage(data = {}, options = {}) {
 }
 
 function workflowKey(wf, suffix = "") {
-  return `${wf?.uuid ?? wf?.id ?? wf?.item?.uuid ?? wf?.item?.id ?? "wf"}:${wf?.attackRoll?.total ?? ""}:${suffix}`;
+  return `${workflowInstanceKey(wf, "workflow")}:${wf?.attackRoll?.total ?? ""}:${suffix}`;
 }
 
 function workflowStableKey(wf, suffix = "") {
   return `${wf?.uuid ?? wf?.id ?? wf?.itemCardId ?? wf?.item?.uuid ?? wf?.item?.id ?? "wf"}:${suffix}`;
 }
 
+function workflowInstanceKey(wf, suffix = "") {
+  // Midi-QOL 14 assigns the activity UUID to Workflow.id. sequenceId and
+  // workflowName are stable across hooks for one use but unique on the next use.
+  const instance = wf?.sequenceId ?? wf?.workflowName ?? wf?.itemCardUuid ?? wf?.itemCardId;
+  return `${instance ?? workflowStableKey(wf, "use")}:${suffix}`;
+}
+
 function actorTurnKey(actor, wf, suffix = "") {
   if (game.combat?.started) return `${suffix}:${actor?.uuid ?? actor?.id ?? "actor"}:${game.combat.id}:${game.combat.round}:${game.combat.turn}`;
-  return workflowStableKey(wf, `${suffix}:${actor?.uuid ?? actor?.id ?? "actor"}`);
+  return `${suffix}:${actor?.uuid ?? actor?.id ?? "actor"}:${workflowInstanceKey(wf, "turn")}`;
 }
 
 function isSecondaryCleave(wf) {
@@ -569,6 +583,13 @@ function isSecondaryCleave(wf) {
     wf?.options?.qkwmCleaveSecondary ||
     readFlag(wf?.item, QKWM.ID, "cleaveSecondary", false) ||
     readFlag(wf?.item, "qka", "cleaveSecondary", false)
+  );
+}
+
+function isSecondaryNick(wf) {
+  return !!(
+    wf?.workflowOptions?.qkwmNickSecondary ||
+    wf?.options?.qkwmNickSecondary
   );
 }
 
@@ -688,6 +709,9 @@ function baseWeaponDamageNoAbility(item, wf = null) {
   const bonus = String(base?.bonus ?? "").trim();
   if (bonus) formula = `(${formula}) + (${bonus})`;
 
+  const magicalBonus = item?.system?.magicAvailable ? String(item.system.magicalBonus ?? "").trim() : "";
+  if (magicalBonus) formula = `(${formula}) + (${magicalBonus})`;
+
   return { formula, type };
 }
 
@@ -736,7 +760,7 @@ function sizeRank(actor, token = null) {
   return 2;
 }
 
-function publicCardHtml({ mastery, item, outcome, lines = [], note = "" }) {
+function publicCardHtml({ mastery, item, outcome, lines = [], note = "", actions = [] }) {
   const img = item?.img || QKWM.ICON;
   return `
     <div class="qkwm-card" data-qkwm-card="public">
@@ -746,18 +770,28 @@ function publicCardHtml({ mastery, item, outcome, lines = [], note = "" }) {
       </header>
       <section class="card-content qkwm-card-content">
         <p class="qkwm-outcome">${esc(outcome)}</p>
-        ${lines.length ? `<dl class="qkwm-lines">${lines.map(l => `<dt>${esc(l.label)}</dt><dd>${l.html ?? esc(l.value)}</dd>`).join("")}</dl>` : ""}
-        ${note ? `<p class="qkwm-note">${note}</p>` : ""}
+        ${lines.length ? `<dl class="qkwm-lines">${lines.map(l => `<dt>${esc(l.label)}</dt><dd>${esc(l.value)}</dd>`).join("")}</dl>` : ""}
+        ${note ? `<p class="qkwm-note">${esc(note)}</p>` : ""}
+        ${actions.length ? `
+          <div class="qkwm-actions" role="group" aria-label="Nick extra attack">
+            ${actions.map(action => `
+              <button type="button" class="qkwm-action-button" data-qkwm-action="nick-attack"
+                data-item-uuid="${esc(action.itemUuid)}" data-activity-id="${esc(action.activityId)}"
+                data-attack-mode="${esc(action.attackMode)}">
+                <i class="fa-solid ${action.attackMode === "thrown-offhand" ? "fa-arrow-up-right-from-square" : "fa-swords"}" aria-hidden="true"></i>
+                ${esc(action.label)}
+              </button>`).join("")}
+          </div>` : ""}
       </section>
     </div>`;
 }
 
-async function postPublicCard({ mastery, actor, item, token = null, outcome, lines = [], note = "" }) {
+async function postPublicCard({ mastery, actor, item, token = null, outcome, lines = [], note = "", actions = [], cardFlags = {} }) {
   if (setting("publicCardMode", "brief") === "off") return null;
   return safeChatMessage({
     speaker: makeSpeaker(actor, token, { publicCard: true }),
-    content: publicCardHtml({ mastery, item, outcome, lines, note }),
-    flags: { [QKWM.ID]: { mastery, version: QKWM.VERSION, public: true } }
+    content: publicCardHtml({ mastery, item, outcome, lines, note, actions }),
+    flags: { [QKWM.ID]: { mastery, version: QKWM.VERSION, public: true, ...cardFlags } }
   });
 }
 
@@ -769,6 +803,7 @@ async function postGMDetail({ mastery, actor, item, token = null, target = null,
     mastery,
     actorUuid: actor?.uuid ?? null,
     tokenUuid: getTokenUuid(token),
+    itemUuid: item?.uuid ?? null,
     itemName: item?.name ?? "Weapon",
     itemImg: item?.img ?? QKWM.ICON,
     outcome,
@@ -787,7 +822,59 @@ async function postGMDetail({ mastery, actor, item, token = null, target = null,
 }
 
 function socketForMe(payload) {
-  return !payload?.targetUserId || payload.targetUserId === game.user.id;
+  return !!payload?.targetUserId && payload.targetUserId === game.user.id;
+}
+
+function userOwnsActor(user, actor) {
+  if (!user || !actor) return false;
+  if (user.isGM) return true;
+  const ownerLevel = CONST.DOCUMENT_OWNERSHIP_LEVELS?.OWNER ?? 3;
+  return !!actor.testUserPermission?.(user, ownerLevel);
+}
+
+async function validateSocketRequest(payload) {
+  if (!socketForMe(payload) || !QKWM.SOCKET_ACTIONS.has(payload?.action)) return false;
+  const sender = game.users?.get(payload.fromUserId);
+  if (!sender?.active) return false;
+
+  const data = payload.data ?? {};
+  const sourceActor = await fromUuidSafe(data.sourceActorUuid ?? data.actorUuid);
+  if (!userOwnsActor(sender, sourceActor)) return false;
+
+  if (payload.action === "postGMDetail") {
+    if (!QKWM.MASTERIES.has(String(data.mastery ?? "").toLowerCase())) return false;
+    const item = await fromUuidSafe(data.itemUuid);
+    const tokenDoc = await fromUuidSafe(data.tokenUuid);
+    if (data.itemUuid && item?.parent?.uuid !== sourceActor.uuid) return false;
+    if (data.tokenUuid && tokenDoc?.actor?.uuid !== sourceActor.uuid) return false;
+    return true;
+  }
+
+  if (payload.action === "createMasteryEffect") {
+    const mastery = String(data.mastery ?? "").toLowerCase();
+    if (!["sap", "slow", "vex"].includes(mastery)) return false;
+    const sourceItem = await fromUuidSafe(data.sourceItemUuid);
+    const targetActor = await fromUuidSafe(data.targetActorUuid);
+    return sourceItem?.parent?.uuid === sourceActor.uuid && !!targetActor?.createEmbeddedDocuments;
+  }
+
+  if (payload.action === "deleteMasteryEffects") {
+    const mastery = String(data.mastery ?? "").toLowerCase();
+    const targetActor = await fromUuidSafe(data.actorUuid);
+    if (!["sap", "vex"].includes(mastery) || !targetActor?.deleteEmbeddedDocuments) return false;
+    return mastery === "sap" ? targetActor.uuid === sourceActor.uuid : true;
+  }
+
+  if (payload.action === "rollToppleSave") {
+    const sourceItem = await fromUuidSafe(data.sourceItemUuid);
+    const sourceTokenDoc = await fromUuidSafe(data.sourceTokenUuid);
+    const targetTokenDoc = await fromUuidSafe(data.targetTokenUuid);
+    if (sourceItem?.parent?.uuid !== sourceActor.uuid || !targetTokenDoc?.actor) return false;
+    if (data.sourceTokenUuid && sourceTokenDoc?.actor?.uuid !== sourceActor.uuid) return false;
+    return true;
+  }
+
+  return false;
 }
 
 async function emitGM(action, data = {}) {
@@ -799,25 +886,6 @@ async function emitGM(action, data = {}) {
   }
   game.socket.emit(QKWM.SOCKET, { action, data, targetUserId: gm.id, fromUserId: game.user.id });
   return true;
-}
-
-async function createEffect(actor, effectData) {
-  if (!actor) return false;
-  if (isGM() || actor.isOwner) {
-    await actor.createEmbeddedDocuments("ActiveEffect", [effectData]);
-    return true;
-  }
-  return emitGM("createEffect", { actorUuid: actor.uuid, effectData });
-}
-
-async function deleteEffect(effect) {
-  const actor = effect?.parent;
-  if (!effect || !actor) return false;
-  if (isGM() || actor.isOwner) {
-    await actor.deleteEmbeddedDocuments("ActiveEffect", [effect.id]);
-    return true;
-  }
-  return emitGM("deleteEffect", { actorUuid: actor.uuid, effectId: effect.id });
 }
 
 function qkEffects(actor, mastery = null) {
@@ -833,6 +901,37 @@ function findSap(actor) {
 
 function findVex(targetActor, sourceActor) {
   return qkEffects(targetActor, "vex").find(e => e.getFlag(QKWM.ID, "sourceActorUuid") === sourceActor?.uuid) ?? null;
+}
+
+function matchingMasteryEffects(actor, mastery, sourceActor = null) {
+  return qkEffects(actor, mastery).filter(effect =>
+    !sourceActor || effect.getFlag(QKWM.ID, "sourceActorUuid") === sourceActor.uuid
+  );
+}
+
+function itemActivity(item, activityId) {
+  if (!item || !activityId) return null;
+  const activities = item.system?.activities;
+  const direct = activities?.get?.(activityId);
+  if (direct) return direct;
+  const values = itemActivities(item);
+  return values.find(activity => activity?.id === activityId || activity?._id === activityId) ?? null;
+}
+
+function itemActivities(item) {
+  const activities = item?.system?.activities;
+  if (!activities) return [];
+  if (typeof activities.values === "function") return Array.from(activities.values());
+  return Object.values(activities);
+}
+
+function isAttackActivity(activity) {
+  return !!(
+    activity &&
+    (activity.type === "attack" || activity.attack) &&
+    activity.canUse !== false &&
+    !activity.midiProperties?.automationOnly
+  );
 }
 
 function masteryEffect({ mastery, sourceActor, sourceItem, targetActor, name, icon, changes = [], note = "", expiry = "sourceStart" }) {
@@ -873,6 +972,72 @@ function sapChanges() {
   ];
 }
 
+function masteryEffectData(mastery, sourceActor, sourceItem, targetActor) {
+  if (mastery === "sap") return masteryEffect({
+    mastery,
+    sourceActor,
+    sourceItem,
+    targetActor,
+    name: "Weapon Mastery: Sap",
+    icon: sourceItem?.img,
+    changes: sapChanges(),
+    note: "Disadvantage on the next attack roll before the start of the attacker's next turn.",
+    expiry: "sourceStart"
+  });
+  if (mastery === "slow") return masteryEffect({
+    mastery,
+    sourceActor,
+    sourceItem,
+    targetActor,
+    name: "Weapon Mastery: Slow",
+    icon: sourceItem?.img,
+    changes: slowChanges(),
+    note: "Speed reduced by 10 feet until the start of the attacker's next turn.",
+    expiry: "sourceStart"
+  });
+  if (mastery === "vex") return masteryEffect({
+    mastery,
+    sourceActor,
+    sourceItem,
+    targetActor,
+    name: "Weapon Mastery: Vex",
+    icon: sourceItem?.img,
+    changes: [],
+    note: "The attacker's next attack roll against this target has advantage before the end of the attacker's next turn.",
+    expiry: "sourceNextTurn"
+  });
+  return null;
+}
+
+async function applyMasteryEffect(mastery, sourceActor, sourceItem, targetActor, wf = null) {
+  if (!setting("autoApplyConditions", true)) return false;
+  if (!sourceActor || !sourceItem || !targetActor) return false;
+  const data = {
+    mastery,
+    sourceActorUuid: sourceActor.uuid,
+    sourceItemUuid: sourceItem.uuid,
+    targetActorUuid: targetActor.uuid,
+    activityId: wf?.activity?.id ?? wf?.activity?._id ?? null
+  };
+  if (!isGM() && !targetActor.isOwner) return emitGM("createMasteryEffect", data);
+  return QKWM.actions.createMasteryEffect(data);
+}
+
+async function deleteMasteryEffects(actor, mastery, sourceActor = null) {
+  if (!actor) return false;
+  const effects = matchingMasteryEffects(actor, mastery, sourceActor);
+  if (!effects.length) return true;
+  if (isGM() || actor.isOwner) {
+    await actor.deleteEmbeddedDocuments("ActiveEffect", effects.map(effect => effect.id));
+    return true;
+  }
+  return emitGM("deleteMasteryEffects", {
+    actorUuid: actor.uuid,
+    mastery,
+    sourceActorUuid: sourceActor?.uuid ?? actor.uuid
+  });
+}
+
 async function midiDamageOnly({ actor, token, target, roll, type, item, flavor }) {
   const safeFlavor = stripHtml(flavor ?? "Weapon Mastery");
   if (!midiReady()) {
@@ -880,7 +1045,7 @@ async function midiDamageOnly({ actor, token, target, roll, type, item, flavor }
     return null;
   }
   try {
-    return new MidiQOL.DamageOnlyWorkflow(
+    const workflow = new MidiQOL.DamageOnlyWorkflow(
       actor,
       token,
       roll.total,
@@ -889,17 +1054,19 @@ async function midiDamageOnly({ actor, token, target, roll, type, item, flavor }
       roll,
       {
         flavor: safeFlavor,
-        itemCardId: "new",
+        itemCardUuid: "new",
         item,
         targetUuids: [target?.document?.uuid].filter(Boolean),
         damageList: undefined
       }
     );
+    await workflow.ready;
+    return workflow;
   } catch (err) {
     warn("Midi DamageOnlyWorkflow failed; falling back to direct Midi damage/apply flow", err);
     try {
       if (typeof MidiQOL.applyTokenDamage === "function") {
-        await MidiQOL.applyTokenDamage([{ damage: roll.total, type }], roll.total, new Set([target]), item, new Set(), { existingDamage: [], superSavers: new Set(), semiSuperSavers: new Set() });
+        await MidiQOL.applyTokenDamage([{ value: roll.total, type, properties: [] }], roll.total, new Set([target]), item, new Set(), { existingDamage: [], superSavers: new Set(), semiSuperSavers: new Set() });
       }
     } catch (applyErr) { warn("Midi applyTokenDamage fallback failed", applyErr); }
     await safeRollToMessage(roll, { speaker: makeSpeaker(actor, token), flavor: safeFlavor });
@@ -981,8 +1148,8 @@ async function chooseCleaveTarget(candidates) {
         ${candidates.map((t, i) => `
           <label class="qkwm-choice">
             <span class="qkwm-choice-index">${i + 1}</span>
-            <span class="qkwm-choice-body">
-              <span class="qkwm-choice-title">${esc(showNames ? getTokenName(t) : `Creature ${i + 1}`)}</span>
+            <span class="qkwm-choice-main">
+              <span class="qkwm-choice-name">${esc(showNames ? getTokenName(t) : `Creature ${i + 1}`)}</span>
               <span class="qkwm-choice-meta">${esc(Math.round(t.__qkwmDist ?? 0))} ft from attacker</span>
             </span>
             <input type="radio" name="qkwm-target" value="${esc(t.id)}" ${i === 0 ? "checked" : ""}>
@@ -1062,23 +1229,6 @@ async function choosePushDistance(target) {
   });
 }
 
-function pushDestination(attacker, target, feet) {
-  const pa = tokenCenter(attacker);
-  const pt = tokenCenter(target);
-  const dx = pt.x - pa.x;
-  const dy = pt.y - pa.y;
-  const sx = Math.sign(dx);
-  const sy = Math.sign(dy);
-  const gridSize = canvas.grid?.size ?? 100;
-  const px = feet / gridFt() * gridSize;
-  let mx = 0, my = 0;
-  if (Math.abs(dx) >= Math.abs(dy) * 1.5) mx = sx * px;
-  else if (Math.abs(dy) >= Math.abs(dx) * 1.5) my = sy * px;
-  else { mx = sx * px; my = sy * px; }
-  const d = target.document;
-  return { x: Math.round(Number(d.x ?? 0) + mx), y: Math.round(Number(d.y ?? 0) + my) };
-}
-
 async function handleGraze(wf) {
   const key = workflowKey(wf, "graze");
   if (alreadySeen(key)) return;
@@ -1138,7 +1288,7 @@ async function handleCleave(wf) {
   // Mark the workflow only after a confirmed hit and valid candidates exist.
   // Earlier hooks may contain incomplete target data; consuming the key there
   // prevented the later, complete hook from ever offering Cleave.
-  const key = workflowStableKey(wf, "cleave");
+  const key = workflowInstanceKey(wf, "cleave");
   if (alreadySeen(key)) return;
 
   const second = await chooseCleaveTarget(candidates);
@@ -1156,27 +1306,30 @@ async function handleCleave(wf) {
     attackData.flags[QKWM.ID].cleaveSecondary = true;
 
     const ability = getAttackAbility(item, actor, wf);
-    const mod = Math.max(0, abilityMod(actor, ability));
-    const { formula, type } = baseWeaponDamageNoAbility(item, wf);
+    const mod = abilityMod(actor, ability);
+    const baseDamage = baseWeaponDamageNoAbility(item, wf);
+    const type = baseDamage.type;
+    const formula = mod < 0 ? `(${baseDamage.formula}) + (${mod})` : baseDamage.formula;
 
     const follow = new CONFIG.Item.documentClass(attackData, { parent: actor });
     await second.setTarget(true, { releaseOthers: true, user: game.user });
 
     const followWorkflow = await MidiQOL.completeItemUse(
       follow,
-      {},
       {
-        targetUuids: [second.document.uuid],
-        configureDialog: false,
-        createWorkflow: true,
-        consume: false,
-        workflowOptions: {
-          qkwmCleaveSecondary: true,
-          autoRollAttack: true,
-          autoRollDamage: false,
-          autoFastDamage: false
+        midiOptions: {
+          targetUuids: [second.document.uuid],
+          ignoreUserTargets: true,
+          fastForward: true,
+          workflowOptions: {
+            qkwmCleaveSecondary: true,
+            autoRollAttack: true,
+            fastForwardAttack: true,
+            targetConfirmation: "none"
+          }
         }
-      }
+      },
+      { configure: false }
     );
 
     const didHit = !!firstHitTarget(followWorkflow);
@@ -1199,6 +1352,7 @@ async function handleCleave(wf) {
     const DamageRoll = CONFIG?.Dice?.DamageRoll ?? Roll;
     const roll = await new DamageRoll(`(${formula})[${type}]`, actor.getRollData?.() ?? {}, {
       type,
+      isCritical: !!(followWorkflow?.isCritical || followWorkflow?.attackRoll?.isCritical),
       flavor: "Weapon Mastery: Cleave — adjusted damage"
     }).evaluate({ async: true });
 
@@ -1207,7 +1361,7 @@ async function handleCleave(wf) {
     // the already-adjusted roll below, which allows resistance/immunity to resolve after it.
     await safeRollToMessage(roll, {
       speaker: makeSpeaker(actor, token, { publicCard: true }),
-      flavor: `Weapon Mastery: Cleave — adjusted damage roll (${mod > 0 ? `+${mod} ability mod not added` : "no positive ability mod"})`
+      flavor: `Weapon Mastery: Cleave — adjusted damage roll (${mod > 0 ? `+${mod} ability mod not added` : mod < 0 ? `${mod} ability mod retained` : "no ability modifier"})`
     }, { rollMode: "roll" });
 
     await midiDamageOnly({
@@ -1226,7 +1380,8 @@ async function handleCleave(wf) {
       outcome: `Follow-up attack hit a second ${safeTargetLabel(second)}.`,
       lines: [
         { label: "Damage Roll", value: `${roll.formula ?? formula} = ${roll.total} ${type}` },
-        { label: "Ability Mod", value: mod > 0 ? `+${mod} not added` : "No positive modifier to remove" },
+        { label: "Ability Mod", value: mod > 0 ? `+${mod} not added` : mod < 0 ? `${mod} retained` : "None" },
+        { label: "Critical", value: roll.isCritical ? "Critical damage dice applied" : "No" },
         { label: "Resistance", value: "Applied after this adjusted roll by Midi-QOL" }
       ]
     });
@@ -1236,8 +1391,8 @@ async function handleCleave(wf) {
       outcome: "Cleave follow-up hit",
       lines: [
         { label: "Primary", value: getTokenName(primary) },
-        { label: "Damage Formula", value: `${formula}[${type}]` },
-        { label: "Ability Mod Removed", value: mod },
+        { label: "Damage Formula", value: `${roll.formula ?? formula}[${type}]` },
+        { label: "Ability Modifier", value: mod > 0 ? `+${mod} omitted` : mod < 0 ? `${mod} retained` : "None" },
         { label: "Resistance", value: "Applied by Midi-QOL after the adjusted damage roll" }
       ]
     });
@@ -1259,101 +1414,361 @@ async function handlePush(wf) {
   if (!feet) return;
 
   const token = getTokenFromWorkflow(wf);
-  const dest = pushDestination(token, target, feet);
   const autoMove = setting("autoMovePush", true);
+  let moved = false;
 
   if (autoMove) {
-    await emitGM("moveToken", { tokenUuid: getTokenUuid(target), ...dest });
+    try {
+      await MidiQOL.moveTokenAwayFromPoint(target, feet, tokenCenter(token), {
+        animate: true,
+        ignoreWalls: false,
+        ignoreTokens: false
+      });
+      moved = true;
+    } catch (err) {
+      warn("Push auto-move failed", err);
+      ui.notifications.warn("Weapon Mastery: Push could not move the target automatically. Move it manually.");
+    }
   }
 
   await postPublicCard({
     mastery: "push", actor: wf.actor, item: wf.item, token,
-    outcome: autoMove ? `${safeTargetLabel(target)} pushed ${feet} ft.` : `${safeTargetLabel(target)} can be pushed ${feet} ft.`,
+    outcome: moved ? `${safeTargetLabel(target)} pushed up to ${feet} ft.` : `${safeTargetLabel(target)} can be pushed up to ${feet} ft.`,
     lines: [{ label: "Direction", value: "Directly away" }],
-    note: autoMove ? "<span>GM should check walls and blocked terrain.</span>" : "<span>Auto-move is off. GM should move the token manually.</span>"
+    note: moved ? "Movement stops at walls and occupied spaces." : "The GM should move the token manually."
   });
   await postGMDetail({
     mastery: "push", actor: wf.actor, item: wf.item, token, target,
-    outcome: autoMove ? `Pushed ${feet} ft` : `Push chosen: ${feet} ft`,
-    lines: [{ label: "Destination", value: `${dest.x}, ${dest.y}` }, { label: "Auto Move", value: autoMove ? "On" : "Off" }]
+    outcome: moved ? `Moved up to ${feet} ft` : `Push chosen: up to ${feet} ft`,
+    lines: [{ label: "Auto Move", value: moved ? "Requested with collision checks" : autoMove ? "Failed; manual movement required" : "Off" }]
   });
 }
 
 async function handleSap(wf) {
   const target = firstHitTarget(wf);
   if (!target?.actor) return;
-  const effect = masteryEffect({
-    mastery: "sap",
-    sourceActor: wf.actor,
-    sourceItem: wf.item,
-    targetActor: target.actor,
-    name: "Weapon Mastery: Sap",
-    icon: wf.item.img,
-    changes: sapChanges(),
-    note: "Disadvantage on the next attack roll before the start of the attacker's next turn.",
-    expiry: "sourceStart"
-  });
-  await createEffect(target.actor, effect);
-  await postPublicCard({ mastery: "sap", actor: wf.actor, item: wf.item, token: getTokenFromWorkflow(wf), outcome: `${safeTargetLabel(target)} is sapped.`, lines: [{ label: "Next Attack", value: "Disadvantage" }] });
-  await postGMDetail({ mastery: "sap", actor: wf.actor, item: wf.item, token: getTokenFromWorkflow(wf), target, outcome: "Sap effect applied" });
+  const applied = await applyMasteryEffect("sap", wf.actor, wf.item, target.actor, wf);
+  await postPublicCard({ mastery: "sap", actor: wf.actor, item: wf.item, token: getTokenFromWorkflow(wf), outcome: `${safeTargetLabel(target)} is sapped.`, lines: [{ label: "Next Attack", value: "Disadvantage" }, { label: "Automation", value: applied ? "Effect applied" : "Manual tracking" }] });
+  await postGMDetail({ mastery: "sap", actor: wf.actor, item: wf.item, token: getTokenFromWorkflow(wf), target, outcome: applied ? "Sap effect applied" : "Sap requires manual tracking" });
 }
 
 async function handleSlow(wf) {
   const target = firstHitTarget(wf);
   if (!target?.actor) return;
-  const effect = masteryEffect({
-    mastery: "slow",
-    sourceActor: wf.actor,
-    sourceItem: wf.item,
-    targetActor: target.actor,
-    name: "Weapon Mastery: Slow",
-    icon: wf.item.img,
-    changes: slowChanges(),
-    note: "Speed reduced by 10 feet until the start of the attacker's next turn.",
-    expiry: "sourceStart"
-  });
-  await createEffect(target.actor, effect);
-  await postPublicCard({ mastery: "slow", actor: wf.actor, item: wf.item, token: getTokenFromWorkflow(wf), outcome: `${safeTargetLabel(target)} is slowed.`, lines: [{ label: "Speed", value: "-10 ft" }] });
-  await postGMDetail({ mastery: "slow", actor: wf.actor, item: wf.item, token: getTokenFromWorkflow(wf), target, outcome: "Slow effect applied" });
+  const applied = await applyMasteryEffect("slow", wf.actor, wf.item, target.actor, wf);
+  await postPublicCard({ mastery: "slow", actor: wf.actor, item: wf.item, token: getTokenFromWorkflow(wf), outcome: `${safeTargetLabel(target)} is slowed.`, lines: [{ label: "Speed", value: "-10 ft" }, { label: "Automation", value: applied ? "Effect applied" : "Manual tracking" }] });
+  await postGMDetail({ mastery: "slow", actor: wf.actor, item: wf.item, token: getTokenFromWorkflow(wf), target, outcome: applied ? "Slow effect applied" : "Slow requires manual tracking" });
 }
 
 async function handleVex(wf) {
   const target = firstHitTarget(wf);
   if (!target?.actor) return;
-  const effect = masteryEffect({
-    mastery: "vex",
-    sourceActor: wf.actor,
-    sourceItem: wf.item,
-    targetActor: target.actor,
-    name: "Weapon Mastery: Vex",
-    icon: wf.item.img,
-    changes: [],
-    note: "The attacker's next attack roll against this target has advantage before the end of the attacker's next turn.",
-    expiry: "sourceNextTurn"
-  });
-  await createEffect(target.actor, effect);
-  await postPublicCard({ mastery: "vex", actor: wf.actor, item: wf.item, token: getTokenFromWorkflow(wf), outcome: `${safeTargetLabel(target)} is vexed.`, lines: [{ label: "Next Attack", value: "Advantage vs this target" }] });
-  await postGMDetail({ mastery: "vex", actor: wf.actor, item: wf.item, token: getTokenFromWorkflow(wf), target, outcome: "Vex effect applied" });
+  const applied = await applyMasteryEffect("vex", wf.actor, wf.item, target.actor, wf);
+  await postPublicCard({ mastery: "vex", actor: wf.actor, item: wf.item, token: getTokenFromWorkflow(wf), outcome: `${safeTargetLabel(target)} is vexed.`, lines: [{ label: "Next Attack", value: "Advantage vs this target" }, { label: "Automation", value: applied ? "Effect applied" : "Manual tracking" }] });
+  await postGMDetail({ mastery: "vex", actor: wf.actor, item: wf.item, token: getTokenFromWorkflow(wf), target, outcome: applied ? "Vex effect applied" : "Vex requires manual tracking" });
 }
 
-async function handleNick(wf) {
+function isLightWeapon(item) {
+  const properties = item?.system?.properties;
+  return item?.type === "weapon" && (hasProp(properties, "lgt") || hasProp(properties, "light"));
+}
+
+function itemQuantity(item) {
+  const quantity = Number(item?.system?.quantity ?? 1);
+  return Number.isFinite(quantity) ? quantity : 1;
+}
+
+function nickMasteryAllowed(actor, item, wf = null) {
+  return getMastery(item, wf) === "nick" && masteryAccess(actor, item, "nick").ok;
+}
+
+function hasTwoWeaponFighting(actor) {
+  return Array.from(actor?.items ?? []).some(item =>
+    item?.type === "feat" && normalizeWeaponKey(getProp(item, "system.identifier", "")) === "twoweaponfighting"
+  );
+}
+
+function itemAttackModeValues(item) {
+  const values = new Set();
+  const modes = item?.system?.attackModes;
+  const entries = Array.isArray(modes)
+    ? modes
+    : modes?.values ? Array.from(modes.values()) : Object.values(modes ?? {});
+  for (const mode of entries) {
+    const value = typeof mode === "string" ? mode : mode?.value;
+    if (value) values.add(String(value));
+  }
+  return values;
+}
+
+function nickAttackModes(item) {
+  if (!isLightWeapon(item)) return [];
+  const available = itemAttackModeValues(item);
+  const modes = [];
+  if (!available.size || available.has("offhand")) modes.push("offhand");
+  if (available.has("thrown-offhand")) modes.push("thrown-offhand");
+  return modes;
+}
+
+function nickTurnDescriptor(actor, wf = null) {
+  const combat = game.combat;
+  if (!combat?.started) {
+    return {
+      qualifies: true,
+      combatId: null,
+      combatantId: null,
+      round: null,
+      turn: null,
+      turnKey: actorTurnKey(actor, wf, "nick")
+    };
+  }
+
+  const combatant = combat.combatant;
+  const qualifies = !!combatant?.actor && combatant.actor.uuid === actor?.uuid;
+  return {
+    qualifies,
+    combatId: combat.id,
+    combatantId: combatant?.id ?? null,
+    round: combat.round,
+    turn: combat.turn,
+    turnKey: actorTurnKey(actor, wf, "nick")
+  };
+}
+
+function isQualifyingNickTrigger(wf) {
+  if (!wf?.actor || !isLightWeapon(wf.item) || isSecondaryNick(wf)) return false;
+  const activation = String(wf.activity?.effectiveActivationType ?? wf.activity?.activation?.type ?? "").toLowerCase();
+  if (activation && activation !== "action") return false;
+  return nickTurnDescriptor(wf.actor, wf).qualifies;
+}
+
+function nickOfferActions(wf) {
+  const actor = wf?.actor;
+  const sourceItem = wf?.item;
+  if (!actor || !isQualifyingNickTrigger(wf)) return [];
+
+  const sourceHasNick = nickMasteryAllowed(actor, sourceItem, wf);
+  const actions = [];
+  for (const item of Array.from(actor.items ?? [])) {
+    if (!isLightWeapon(item) || itemQuantity(item) <= 0) continue;
+
+    const sameStack = item.uuid === sourceItem.uuid;
+    if (sameStack && itemQuantity(sourceItem) < 2) continue;
+
+    const activities = itemActivities(item).filter(isAttackActivity);
+    const modes = nickAttackModes(item);
+    for (const activity of activities) {
+      if (!sourceHasNick && !nickMasteryAllowed(actor, item, { activity })) continue;
+      const activityId = activity.id ?? activity._id;
+      if (!activityId) continue;
+      for (const attackMode of modes) {
+        const verb = attackMode === "thrown-offhand" ? "Throw" : "Attack with";
+        const other = sameStack ? "another " : "";
+        const activityLabel = activities.length > 1 ? ` — ${activity.name ?? "Attack"}` : "";
+        actions.push({
+          itemUuid: item.uuid,
+          activityId,
+          attackMode,
+          sameStack,
+          label: `${verb} ${other}${item.name}${activityLabel}`
+        });
+      }
+    }
+  }
+  return actions;
+}
+
+function nickOfferIsCurrent(actor, offer) {
+  if (!actor || !offer?.turnKey) return false;
+  const combat = game.combat;
+  if (!offer.combatId) {
+    const combatants = combat?.combatants?.values ? Array.from(combat.combatants.values()) : Array.from(combat?.combatants ?? []);
+    const actorEnteredCombat = !!combat?.started && combatants.some(c => c.actor?.uuid === actor.uuid);
+    return !actorEnteredCombat;
+  }
+  if (!combat?.started || combat.id !== offer.combatId) return false;
+  const current = nickTurnDescriptor(actor);
+  return current.qualifies && current.combatantId === offer.combatantId && current.round === offer.round && current.turn === offer.turn && current.turnKey === offer.turnKey;
+}
+
+function effectiveNickAttackMode(actor, attackMode) {
+  if (!hasTwoWeaponFighting(actor)) return attackMode;
+  return attackMode === "thrown-offhand" ? "thrown" : "oneHanded";
+}
+
+function nickWorkflowMatches(config, useId) {
+  return config?.workflow?.workflowOptions?.qkwmNickUseId === useId;
+}
+
+async function clearNickTurnFlag(actor, turnKey) {
+  if (actor?.getFlag?.(QKWM.ID, "usedNickTurn") !== turnKey) return;
+  try { await actor.unsetFlag(QKWM.ID, "usedNickTurn"); }
+  catch (err) { warn("Could not clear unused Nick turn flag", err); }
+}
+
+async function useNickExtraAttack(message, button) {
+  const offer = readFlag(message, QKWM.ID, "nickOffer", null);
+  if (readFlag(message, QKWM.ID, "nickUsed", false)) {
+    return ui.notifications.warn("Nick's Light extra attack has already been used from this card.");
+  }
+  const itemUuid = button?.dataset?.itemUuid;
+  const activityId = button?.dataset?.activityId;
+  const attackMode = button?.dataset?.attackMode;
+  const allowed = Array.isArray(offer?.actions) && offer.actions.some(action =>
+    action.itemUuid === itemUuid && action.activityId === activityId && action.attackMode === attackMode
+  );
+  if (!allowed) return ui.notifications.warn("Nick extra attack data is no longer valid.");
+
+  const actor = await fromUuidSafe(offer.actorUuid);
+  if (!userOwnsActor(game.user, actor)) return ui.notifications.warn("You do not own the actor for this Nick attack.");
+  if (!nickOfferIsCurrent(actor, offer)) return ui.notifications.warn("That Nick extra attack is no longer available this turn.");
+  if (offer.combatId && actor.getFlag(QKWM.ID, "usedNickTurn") === offer.turnKey) {
+    return ui.notifications.warn("Nick's Light extra attack has already been used this turn.");
+  }
+
+  const sourceItem = await fromUuidSafe(offer.sourceItemUuid);
+  const item = await fromUuidSafe(itemUuid);
+  const action = offer.actions.find(entry => entry.itemUuid === itemUuid && entry.activityId === activityId && entry.attackMode === attackMode);
+  if (!sourceItem || sourceItem.parent?.uuid !== actor.uuid || !isLightWeapon(sourceItem)) {
+    return ui.notifications.warn("The weapon that enabled Nick is no longer available.");
+  }
+  if (!item || item.parent?.uuid !== actor.uuid || !isLightWeapon(item) || itemQuantity(item) <= 0) {
+    return ui.notifications.warn("The selected Light weapon is no longer available.");
+  }
+  if (item.uuid === sourceItem.uuid && !action?.sameStack) return ui.notifications.warn("The Light extra attack must use a different weapon.");
+  const sourceActivity = itemActivity(sourceItem, offer.sourceActivityId);
+  const sourceWorkflow = sourceActivity ? { activity: sourceActivity } : null;
+  const activity = itemActivity(item, activityId);
+  if (!isAttackActivity(activity) || !nickAttackModes(item).includes(attackMode)) {
+    return ui.notifications.warn("The selected weapon attack is no longer valid for Nick.");
+  }
+  const itemWorkflow = { activity };
+  if (!nickMasteryAllowed(actor, sourceItem, sourceWorkflow) && !nickMasteryAllowed(actor, item, itemWorkflow)) {
+    return ui.notifications.warn("Nick is no longer selected for either Light weapon.");
+  }
+
+  const useId = foundry.utils.randomID();
+  const rollMode = effectiveNickAttackMode(actor, attackMode);
+  QKWM._nickUsesPending ??= new Set();
+  if (QKWM._nickUsesPending.has(offer.turnKey)) return ui.notifications.warn("That Nick extra attack is already being resolved.");
+  QKWM._nickUsesPending.add(offer.turnKey);
+
+  const card = button.closest?.(".qkwm-card");
+  const controls = Array.from(card?.querySelectorAll?.('[data-qkwm-action="nick-attack"]') ?? []);
+  controls.forEach(control => { control.disabled = true; });
+
+  let started = false;
+  let preHookId = null;
+  let postHookId = null;
+  try {
+    if (offer.combatId) await actor.setFlag(QKWM.ID, "usedNickTurn", offer.turnKey);
+
+    preHookId = Hooks.on("dnd5e.preRollAttack", config => {
+      if (nickWorkflowMatches(config, useId)) config.attackMode = rollMode;
+    });
+    postHookId = Hooks.on("dnd5e.postAttackRollConfiguration", (rolls, config, dialog, messageConfig) => {
+      if (!nickWorkflowMatches(config, useId)) return;
+      config.attackMode = rollMode;
+      for (const roll of rolls ?? []) {
+        roll.options ??= {};
+        roll.options.attackMode = rollMode;
+      }
+      foundry.utils.setProperty(messageConfig, "data.flags.dnd5e.roll.attackMode", rollMode);
+    });
+
+    const workflow = await MidiQOL.completeActivityUse(
+      activity,
+      {
+        attackMode: rollMode,
+        midiOptions: {
+          workflowOptions: {
+            qkwmNickSecondary: true,
+            qkwmNickUseId: useId
+          }
+        }
+      },
+      { configure: false }
+    );
+
+    started = !!(workflow?.attackRoll || workflow?.attackRolled || Number(workflow?.attackRollCount ?? 0) > 0);
+    if (started) {
+      try { await message.setFlag(QKWM.ID, "nickUsed", true); }
+      catch (err) { warn("Could not persist the used Nick chat action", err); }
+    } else if (offer.combatId) await clearNickTurnFlag(actor, offer.turnKey);
+  } catch (err) {
+    if (offer.combatId) await clearNickTurnFlag(actor, offer.turnKey);
+    warn("Nick extra attack failed", err);
+    ui.notifications.warn("Weapon Mastery: the Nick extra attack could not be completed.");
+  } finally {
+    if (preHookId !== null) Hooks.off("dnd5e.preRollAttack", preHookId);
+    if (postHookId !== null) Hooks.off("dnd5e.postAttackRollConfiguration", postHookId);
+    QKWM._nickUsesPending.delete(offer.turnKey);
+    if (!started) controls.forEach(control => { control.disabled = false; });
+  }
+}
+
+function onRenderChatMessageHTML(message, html) {
+  const offer = readFlag(message, QKWM.ID, "nickOffer", null);
+  if (!offer) return;
+  const buttons = Array.from(html?.querySelectorAll?.('[data-qkwm-action="nick-attack"]') ?? []);
+  if (!buttons.length) return;
+
+  const actor = fromUuidSyncSafe(offer.actorUuid);
+  if (!userOwnsActor(game.user, actor)) {
+    buttons.forEach(button => button.remove());
+    return;
+  }
+
+  const used = readFlag(message, QKWM.ID, "nickUsed", false)
+    || (!!offer.combatId && actor?.getFlag?.(QKWM.ID, "usedNickTurn") === offer.turnKey);
+  for (const button of buttons) {
+    button.disabled = used || !nickOfferIsCurrent(actor, offer);
+    if (used) button.title = "Nick's Light extra attack has already been used this turn.";
+    button.addEventListener("click", event => {
+      event.preventDefault();
+      useNickExtraAttack(message, button).catch(err => warn("Nick chat action failed", err));
+    });
+  }
+}
+
+async function handleNick(wf, actions = nickOfferActions(wf)) {
   const actor = wf.actor;
-  if (!actor) return;
-  const key = actorTurnKey(actor, wf, "nick");
+  if (!actor || !isQualifyingNickTrigger(wf)) return;
+  const turn = nickTurnDescriptor(actor, wf);
+  const key = turn.turnKey;
   if (alreadySeen(key)) return;
 
+  const twoWeaponFighting = hasTwoWeaponFighting(actor);
   const lines = [
     { label: "Reminder", value: "Your Light extra attack can be made as part of the Attack action instead of as a Bonus Action." },
+    { label: "Extra Weapon", value: actions.length ? "Choose a different Light weapon below." : "No different Light weapon attack is currently available." },
+    { label: "Damage", value: twoWeaponFighting ? "Ability modifier included (Two-Weapon Fighting)." : "Positive ability modifier omitted; negative modifier retained." },
     { label: "Limit", value: "Once per turn." }
   ];
+
+  const nickOffer = actions.length ? {
+    actorUuid: actor.uuid,
+    sourceItemUuid: wf.item.uuid,
+    sourceActivityId: wf.activity?.id ?? wf.activity?._id ?? null,
+    sourceWorkflowKey: workflowStableKey(wf, "nick-source"),
+    turnKey: turn.turnKey,
+    combatId: turn.combatId,
+    combatantId: turn.combatantId,
+    round: turn.round,
+    turn: turn.turn,
+    actions
+  } : null;
 
   await postPublicCard({
     mastery: "nick",
     actor,
     item: wf.item,
     token: getTokenFromWorkflow(wf),
-    outcome: "Nick reminder.",
-    lines
+    outcome: actions.length ? "Nick extra attack available." : "Nick reminder.",
+    lines,
+    note: actions.length ? "Select a target, then choose the qualifying extra attack." : "",
+    actions,
+    cardFlags: nickOffer ? { nickOffer } : {}
   });
 
   await postGMDetail({
@@ -1361,9 +1776,10 @@ async function handleNick(wf) {
     actor,
     item: wf.item,
     token: getTokenFromWorkflow(wf),
-    outcome: "Nick reminder posted",
+    outcome: actions.length ? "Nick attack choices posted" : "Nick reminder posted",
     lines: [
       ...lines,
+      { label: "Offered Attacks", value: actions.map(action => action.label).join(", ") || "none" },
       { label: "Weapon Keys", value: Array.from(itemWeaponKeys(wf.item)).join(", ") || "none" },
       { label: "Actor Choices", value: Array.from(actorMasteryChoiceKeys(actor)).join(", ") || "none" }
     ]
@@ -1371,31 +1787,30 @@ async function handleNick(wf) {
 }
 
 async function maybeHandleNickReminder(wf) {
-  const mastery = getMastery(wf?.item, wf);
-  if (mastery !== "nick") return false;
+  if (!isQualifyingNickTrigger(wf)) return false;
+  const mastery = getMastery(wf.item, wf);
+  const access = mastery === "nick" ? masteryAccess(wf.actor, wf.item, mastery) : null;
+  const actions = nickOfferActions(wf);
 
-  const access = masteryAccess(wf.actor, wf.item, mastery);
-  if (!access.ok) {
+  if (!actions.length && mastery !== "nick") return false;
+  if (!actions.length && !access?.ok) {
     await warnBlockedMastery(wf, mastery, access);
     return false;
   }
 
-  await handleNick(wf);
+  await handleNick(wf, actions);
   return true;
 }
 
 async function handleTopple(wf) {
   const target = firstHitTarget(wf);
   if (!target?.actor) return;
-  const ability = getAttackAbility(wf.item, wf.actor, wf);
-  const dc = 8 + profBonus(wf.actor) + abilityMod(wf.actor, ability);
   await emitGM("rollToppleSave", {
     targetTokenUuid: getTokenUuid(target),
     sourceActorUuid: wf.actor.uuid,
     sourceItemUuid: wf.item.uuid,
     sourceTokenUuid: getTokenUuid(getTokenFromWorkflow(wf)),
-    dc,
-    ability
+    activityId: wf.activity?.id ?? wf.activity?._id ?? null
   });
 }
 
@@ -1424,18 +1839,13 @@ function onPreAttackRoll(wf) {
     if (!isWeaponAttack(wf) || isSecondaryCleave(wf)) return;
     const actor = wf.actor;
 
-    // Nick is a timing reminder, not a hit rider. Post it as soon as the
-    // qualifying attack starts so missed attacks, untargeted rolls, and target
-    // prompt settings cannot suppress the card.
-    maybeHandleNickReminder(wf).catch(err => warn("Nick reminder failed", err));
-
     const target = Array.from(wf.targets ?? game.user.targets ?? [])[0]?.object ?? Array.from(game.user.targets ?? [])[0] ?? null;
     const sap = findSap(actor);
     const vex = target?.actor ? findVex(target.actor, actor) : null;
     if (!sap && !vex) return;
     setAdvantageMode(wf, { advantage: !!vex && !sap, disadvantage: !!sap && !vex });
-    wf.qkwmConsumeSap = sap?.id ?? null;
-    wf.qkwmConsumeVex = vex?.id ?? null;
+    wf.qkwmConsumeSap = !!sap;
+    wf.qkwmConsumeVex = !!vex;
   } catch (err) { warn("preAttackRoll failed", err); }
 }
 
@@ -1443,17 +1853,15 @@ async function consumeAfterAttack(wf) {
   try {
     const actor = wf.actor;
     if (!actor) return;
-    const sap = wf.qkwmConsumeSap ? actor.effects?.get?.(wf.qkwmConsumeSap) : findSap(actor);
-    if (sap) await deleteEffect(sap);
+    if (wf.qkwmConsumeSap || findSap(actor)) await deleteMasteryEffects(actor, "sap");
     const target = Array.from(wf.targets ?? game.user.targets ?? [])[0]?.object ?? Array.from(game.user.targets ?? [])[0] ?? null;
     if (target?.actor) {
-      const vex = wf.qkwmConsumeVex ? target.actor.effects?.get?.(wf.qkwmConsumeVex) : findVex(target.actor, actor);
-      if (vex) await deleteEffect(vex);
+      if (wf.qkwmConsumeVex || findVex(target.actor, actor)) await deleteMasteryEffects(target.actor, "vex", actor);
     }
   } catch (err) { warn("consumeAfterAttack failed", err); }
 }
 
-async function onPostCheckHits(wf) {
+async function onHitsChecked(wf) {
   try {
     if (!wf?.actor || !wf?.item) return;
     if (!isWeaponAttack(wf) || isSecondaryCleave(wf)) return;
@@ -1464,7 +1872,7 @@ async function onPostCheckHits(wf) {
     const access = masteryAccess(wf.actor, wf.item, mastery);
     if (!access.ok) return warnBlockedMastery(wf, mastery, access);
 
-    // postCheckHits is Midi-QOL's reliable point after hit determination. In
+    // hitsChecked is Midi-QOL's reliable point after hit determination. In
     // current workflows AttackRollComplete can run before hitTargets is filled,
     // while DamageRollComplete may be skipped entirely by the user's roll mode.
     const hit = firstHitTarget(wf);
@@ -1472,14 +1880,14 @@ async function onPostCheckHits(wf) {
 
     wf.qkwmCleavePrimary = hit;
     queueCleave(wf, 25);
-  } catch (err) { warn("postCheckHits failed", err); }
+  } catch (err) { warn("hitsChecked failed", err); }
 }
 
 function queueCleave(wf, delay = 100) {
   if (!wf) return;
   QKWM._cleaveTimers ??= new Map();
 
-  const key = workflowStableKey(wf, "cleave-timer");
+  const key = workflowInstanceKey(wf, "cleave-timer");
   const current = QKWM._cleaveTimers.get(key);
   const queuedWorkflow = current?.workflow ?? wf;
   const confirmedPrimary = firstHitTarget(wf) ?? wf.qkwmCleavePrimary ?? null;
@@ -1502,13 +1910,18 @@ async function onAttackRollComplete(wf) {
     if (!isWeaponAttack(wf) || isSecondaryCleave(wf)) return;
     await consumeAfterAttack(wf);
 
+    // Nick changes the timing of the Light extra attack, not its hit condition.
+    // Wait until the triggering attack roll completes so its chat action cannot
+    // be used while the source attack configuration is still open.
+    if (!isSecondaryNick(wf)) await maybeHandleNickReminder(wf);
+
     const mastery = getMastery(wf.item, wf);
     if (!mastery) return;
 
     const access = masteryAccess(wf.actor, wf.item, mastery);
     if (!access.ok) return warnBlockedMastery(wf, mastery, access);
 
-    if (mastery === "nick") return handleNick(wf);
+    if (mastery === "nick") return;
     if (mastery === "graze") return handleGraze(wf);
 
     const hit = firstHitTarget(wf);
@@ -1552,18 +1965,34 @@ function sceneAndWorldActors() {
   return Array.from(out.values());
 }
 
-async function expireEffectsForCombat(combat) {
+function isLaterCombatPoint(point, createdRound, createdTurn) {
+  if (!Number.isFinite(createdRound) || !Number.isFinite(createdTurn)) return false;
+  const round = Number(point?.round);
+  const turn = Number(point?.turn);
+  if (!Number.isFinite(round) || !Number.isFinite(turn)) return false;
+  return round > createdRound || (round === createdRound && turn > createdTurn);
+}
+
+async function expireEffectsForCombat(combat, previous = {}, current = {}) {
   if (!isGM() || !combat?.started) return;
-  const currentActor = combat.combatant?.actor;
-  if (!currentActor) return;
+  const previousActor = combat.combatants?.get?.(previous.combatantId)?.actor ?? null;
+  const currentActor = combat.combatants?.get?.(current.combatantId)?.actor ?? null;
+  if (!previousActor && !currentActor) return;
   const deletes = [];
   for (const actor of sceneAndWorldActors()) {
     for (const effect of qkEffects(actor)) {
       const expiry = effect.getFlag(QKWM.ID, "expiry");
       const source = effect.getFlag(QKWM.ID, "sourceActorUuid");
-      const createdRound = Number(effect.getFlag(QKWM.ID, "createdRound") ?? combat.round);
-      if (expiry === "sourceStart" && source === currentActor.uuid && combat.round > createdRound) deletes.push({ actor, effect });
-      if (expiry === "sourceNextTurn" && source === currentActor.uuid && combat.round > createdRound + 1) deletes.push({ actor, effect });
+      const roundFlag = effect.getFlag(QKWM.ID, "createdRound");
+      const turnFlag = effect.getFlag(QKWM.ID, "createdTurn");
+      const createdRound = roundFlag == null ? Number.NaN : Number(roundFlag);
+      const createdTurn = turnFlag == null ? Number.NaN : Number(turnFlag);
+      if (expiry === "sourceStart" && source === currentActor?.uuid && isLaterCombatPoint(current, createdRound, createdTurn)) {
+        deletes.push({ actor, effect });
+      }
+      if (expiry === "sourceNextTurn" && source === previousActor?.uuid && isLaterCombatPoint(previous, createdRound, createdTurn)) {
+        deletes.push({ actor, effect });
+      }
     }
   }
   for (const { actor, effect } of deletes) {
@@ -1573,37 +2002,49 @@ async function expireEffectsForCombat(combat) {
 }
 
 QKWM.actions = {
-  async postGMDetail({ mastery, actorUuid, tokenUuid, itemName, itemImg, outcome, lines = [], note = "" } = {}) {
+  async postGMDetail({ mastery, actorUuid, tokenUuid, itemUuid, itemName, itemImg, outcome, lines = [], note = "" } = {}) {
     const actor = await fromUuidSafe(actorUuid);
     const tokenDoc = await fromUuidSafe(tokenUuid);
+    const item = await fromUuidSafe(itemUuid);
     return safeChatMessage({
       speaker: makeSpeaker(actor, tokenDoc, { publicCard: false }),
       whisper: gmWhisperIds(),
-      content: publicCardHtml({ mastery, item: { name: itemName ?? "Weapon", img: itemImg ?? QKWM.ICON }, outcome, lines, note }),
+      content: publicCardHtml({ mastery, item: { name: item?.name ?? itemName ?? "Weapon", img: item?.img ?? itemImg ?? QKWM.ICON }, outcome, lines, note }),
       flags: { [QKWM.ID]: { mastery, version: QKWM.VERSION, gmDetail: true } }
     });
   },
 
-  async createEffect({ actorUuid, effectData } = {}) {
-    const actor = await fromUuidSafe(actorUuid);
-    if (!actor?.createEmbeddedDocuments) return false;
-    await actor.createEmbeddedDocuments("ActiveEffect", [effectData]);
+  async createMasteryEffect({ mastery, sourceActorUuid, sourceItemUuid, targetActorUuid, activityId } = {}) {
+    if (!setting("autoApplyConditions", true)) return false;
+    mastery = String(mastery ?? "").toLowerCase();
+    if (!["sap", "slow", "vex"].includes(mastery)) return false;
+    const sourceActor = await fromUuidSafe(sourceActorUuid);
+    const sourceItem = await fromUuidSafe(sourceItemUuid);
+    const targetActor = await fromUuidSafe(targetActorUuid);
+    if (!sourceActor || sourceItem?.parent?.uuid !== sourceActor.uuid || !targetActor?.createEmbeddedDocuments) return false;
+    const activity = itemActivity(sourceItem, activityId);
+    if (getMastery(sourceItem, activity ? { activity } : null) !== mastery || !masteryAccess(sourceActor, sourceItem, mastery).ok) return false;
+
+    const sourceFilter = mastery === "vex" ? sourceActor : null;
+    const existing = matchingMasteryEffects(targetActor, mastery, sourceFilter);
+    if (existing.length) await targetActor.deleteEmbeddedDocuments("ActiveEffect", existing.map(effect => effect.id));
+
+    const effectData = masteryEffectData(mastery, sourceActor, sourceItem, targetActor);
+    if (!effectData) return false;
+    await targetActor.createEmbeddedDocuments("ActiveEffect", [effectData]);
     return true;
   },
 
-  async deleteEffect({ actorUuid, effectId } = {}) {
+  async deleteMasteryEffects({ actorUuid, mastery, sourceActorUuid } = {}) {
     const actor = await fromUuidSafe(actorUuid);
-    if (!actor?.deleteEmbeddedDocuments || !effectId) return false;
-    if (!actor.effects?.get?.(effectId)) return false;
-    await actor.deleteEmbeddedDocuments("ActiveEffect", [effectId]);
-    return true;
-  },
-
-  async moveToken({ tokenUuid, x, y } = {}) {
-    const doc = await fromUuidSafe(tokenUuid);
-    const tokenDoc = doc?.documentName === "Token" ? doc : doc?.document;
-    if (!tokenDoc?.update) return false;
-    await tokenDoc.update({ x: Number(x), y: Number(y) });
+    const sourceActor = await fromUuidSafe(sourceActorUuid);
+    mastery = String(mastery ?? "").toLowerCase();
+    if (!actor?.deleteEmbeddedDocuments || !["sap", "vex"].includes(mastery)) return false;
+    const sourceFilter = mastery === "vex" ? sourceActor : null;
+    if (mastery === "vex" && !sourceFilter) return false;
+    const effects = matchingMasteryEffects(actor, mastery, sourceFilter);
+    if (!effects.length) return true;
+    await actor.deleteEmbeddedDocuments("ActiveEffect", effects.map(effect => effect.id));
     return true;
   },
 
@@ -1648,7 +2089,7 @@ QKWM.actions = {
     return false;
   },
 
-  async rollToppleSave({ targetTokenUuid, sourceActorUuid, sourceItemUuid, sourceTokenUuid, dc, ability } = {}) {
+  async rollToppleSave({ targetTokenUuid, sourceActorUuid, sourceItemUuid, sourceTokenUuid, activityId } = {}) {
     const tokenDoc = await fromUuidSafe(targetTokenUuid);
     const targetActor = tokenDoc?.actor;
     const sourceActor = await fromUuidSafe(sourceActorUuid);
@@ -1656,25 +2097,50 @@ QKWM.actions = {
     const sourceTokenDoc = await fromUuidSafe(sourceTokenUuid);
     const sourceToken = sourceTokenDoc?.object ?? null;
     const targetToken = tokenDoc?.object ?? null;
-    if (!targetActor) return false;
+    if (!targetActor || !sourceActor || sourceItem?.parent?.uuid !== sourceActor.uuid) return false;
+    const activity = itemActivity(sourceItem, activityId);
+    const activityWorkflow = activity ? { activity } : null;
+    if (getMastery(sourceItem, activityWorkflow) !== "topple" || !masteryAccess(sourceActor, sourceItem, "topple").ok) return false;
+
+    const ability = getAttackAbility(sourceItem, sourceActor, activityWorkflow);
+    const dc = 8 + profBonus(sourceActor) + abilityMod(sourceActor, ability);
 
     const flavor = "Weapon Mastery: Topple — Constitution Save";
     let roll = null;
     try {
       if (typeof targetActor.rollSavingThrow === "function") {
-        try { roll = await targetActor.rollSavingThrow("con", { target: Number(dc), fastForward: true, flavor }); }
-        catch { roll = await targetActor.rollSavingThrow({ ability: "con", target: Number(dc), fastForward: true, flavor }); }
-      }
-      if (!roll && typeof targetActor.rollAbilitySave === "function") roll = await targetActor.rollAbilitySave("con", { target: Number(dc), fastForward: true, flavor });
-      if (!roll) {
-        roll = await new Roll(`1d20 + ${Number(targetActor.system?.abilities?.con?.save ?? targetActor.system?.abilities?.con?.mod ?? 0)}`).evaluate({ async: true });
-        await safeRollToMessage(roll, { speaker: makeSpeaker(targetActor, targetToken, { publicCard: true }), flavor });
+        roll = await targetActor.rollSavingThrow(
+          { ability: "con", target: Number(dc) },
+          { configure: false },
+          { data: { flavor } }
+        );
       }
     } catch (err) { warn("Topple save roll failed", err); }
 
     const realRoll = Array.isArray(roll) ? roll[0] : roll;
-    const total = Number(realRoll?.total ?? 0);
-    const failed = !realRoll || total < Number(dc);
+    if (!realRoll) {
+      await postPublicCard({
+        mastery: "topple",
+        actor: sourceActor,
+        item: sourceItem,
+        token: sourceToken,
+        outcome: "The Constitution save could not be rolled.",
+        lines: [{ label: "Prone", value: "Not applied; resolve manually" }]
+      });
+      await postGMDetail({
+        mastery: "topple",
+        actor: sourceActor,
+        item: sourceItem,
+        token: sourceToken,
+        target: targetToken,
+        outcome: "Topple save failed to execute",
+        lines: [{ label: "DC", value: dc }, { label: "Prone", value: "Not applied" }]
+      });
+      return false;
+    }
+
+    const total = Number(realRoll.total);
+    const failed = total < Number(dc);
     let proneApplied = false;
     if (failed && setting("autoApplyConditions", true)) proneApplied = await QKWM.actions.applyProne({ actorUuid: targetActor.uuid });
 
@@ -1683,7 +2149,7 @@ QKWM.actions = {
       actor: sourceActor,
       item: sourceItem,
       token: sourceToken,
-      outcome: failed ? `${safeTargetLabel(targetToken)} falls prone.` : `${safeTargetLabel(targetToken)} keeps its footing.`,
+      outcome: failed ? (proneApplied ? `${safeTargetLabel(targetToken)} falls prone.` : `${safeTargetLabel(targetToken)} fails the save.`) : `${safeTargetLabel(targetToken)} keeps its footing.`,
       lines: [{ label: "Save", value: failed ? "Failed" : "Succeeded" },
         ...(failed ? [{ label: "Prone", value: proneApplied ? "Applied" : "Not applied" }] : [])]
     });
@@ -1693,9 +2159,9 @@ QKWM.actions = {
       item: sourceItem,
       token: sourceToken,
       target: targetToken,
-      outcome: failed ? "Failed save — Prone" : "Saved",
+      outcome: failed ? (proneApplied ? "Failed save — Prone applied" : "Failed save — Prone not applied") : "Saved",
       lines: [
-        { label: "CON Save", value: total || "?" },
+        { label: "CON Save", value: total },
         { label: "DC", value: dc },
         { label: "DC Ability", value: String(ability ?? "str").toUpperCase() },
         ...(failed ? [{ label: "Prone Applied", value: proneApplied ? "Yes" : "No" }] : [])
@@ -1789,7 +2255,7 @@ Hooks.once("init", () => {
 });
 
 Hooks.once("ready", async () => {
-  // dev.9 uses the dnd5e character-sheet Weapon Mastery selections as the
+  // The free release uses the dnd5e character-sheet Weapon Mastery selections as the
   // sole access gate and keeps blocked-mastery diagnostics out of player chat.
   if (game.user?.isGM) {
     const schema = Number(setting("schemaVersion", 0));
@@ -1798,36 +2264,39 @@ Hooks.once("ready", async () => {
 
   game.socket.on(QKWM.SOCKET, async payload => {
     try {
-      if (!socketForMe(payload) || !isGM()) return;
+      if (!isGM() || !socketForMe(payload)) return;
+      if (!await validateSocketRequest(payload)) {
+        debug("Rejected socket request", { action: payload?.action, fromUserId: payload?.fromUserId });
+        return;
+      }
       const fn = QKWM.actions[payload.action];
       if (typeof fn === "function") await fn(payload.data ?? {});
     } catch (err) { warn("Socket action failed", err); }
   });
 
   if (!midiReady()) {
-    ui.notifications.error("QuestKernel Weapon Mastery needs Midi-QOL active. Enable Midi-QOL, then reload.");
+    ui.notifications.error("QuestKernel Weapon Mastery Free needs Midi-QOL active. Enable Midi-QOL, then reload.");
     return;
   }
 
   if (game.modules.get(QKWM.LEGACY_ID)?.active && (game.user?.isGM || game.user?.isSelf)) {
-    ui.notifications.warn("Kernel's Weapon Mastery: the old weapon-mastery-free package is also active. Disable the old package to prevent duplicate/competing mastery hooks.");
+    ui.notifications.warn("Kernel's Weapon Mastery Free: the old weapon-mastery-free package is also active. Disable the old package to prevent duplicate/competing mastery hooks.");
   }
   if (game.user?.isGM && setting("startupNotice", false)) {
-    ui.notifications.info(`Kernel's Weapon Mastery ${QKWM.VERSION} ready — Midi-QOL mode`);
+    ui.notifications.info(`Kernel's Weapon Mastery Free ${QKWM.VERSION} ready — Midi-QOL mode`);
   }
 });
 
 Hooks.on("midi-qol.preAttackRoll", onPreAttackRoll);
 Hooks.on("midi-qol.AttackRollComplete", onAttackRollComplete);
-Hooks.on("midi-qol.postCheckHits", onPostCheckHits);
+Hooks.on("midi-qol.hitsChecked", onHitsChecked);
 Hooks.on("midi-qol.DamageRollComplete", onDamageRollComplete);
-Hooks.on("midi-qol.damageRollComplete", onDamageRollComplete);
-// Some Midi-QOL configurations skip one or both damage-complete hooks.
+// Some Midi-QOL configurations skip the damage-complete hook.
 // RollComplete and the delayed AttackRollComplete timer are safe fallbacks;
 // valid Cleave workflows are de-duplicated only after candidate validation.
 Hooks.on("midi-qol.RollComplete", onDamageRollComplete);
-Hooks.on("updateCombat", expireEffectsForCombat);
-Hooks.on("combatTurn", expireEffectsForCombat);
+Hooks.on("combatTurnChange", expireEffectsForCombat);
+Hooks.on("renderChatMessageHTML", onRenderChatMessageHTML);
 
 // Legacy namespace helpers for old macros/items that ask for QKA.utils.
 QKA.MODULE_ID = QKWM.ID;

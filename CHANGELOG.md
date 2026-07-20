@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.2.0
+
+### Fixed
+
+- Updated Cleave to use Midi-QOL 14's current `hitsChecked` hook and `completeItemUse` argument structure.
+- Cleave now retains a negative ability modifier, includes a weapon's magical bonus, and applies critical damage dice to the adjusted follow-up damage roll.
+- Waits for Midi-QOL damage-only workflows to finish and no longer uses the deprecated `itemCardId` option.
+- Push now uses Midi-QOL's collision-aware GM movement instead of writing unchecked token coordinates.
+- Topple now uses the dnd5e 5.3 saving-throw configuration API and does not apply Prone when a save cannot be rolled.
+- Sap, Slow, and Vex respect the auto-apply setting, replace duplicate mastery effects, and expire at the correct source-turn boundary.
+- Nick now offers actor owners a once-per-turn chat action for a qualifying different Light weapon, using dnd5e's offhand attack modes and the Two-Weapon Fighting identifier to calculate the ability modifier correctly.
+- Nick uses a unique key for every out-of-combat weapon use, preventing the first reminder from permanently suppressing or disabling later extra attacks.
+- Cleave now de-duplicates Midi-QOL's completion hooks per attack rather than per weapon activity, allowing it to trigger again on later turns or attacks.
+- Graze and blocked-mastery notices now use the same per-attack workflow identity, so a repeated attack-roll total cannot suppress a later result.
+- Restricted module socket requests to validated mastery operations and rebuilt effect/DC data from Foundry documents on the GM client.
+- Escaped all mastery card line and note content before rendering.
+
+### Release
+
+- Marked the package as the Free edition and added the supplied QuestKernel setup artwork.
+- Added public manifest, download, issue, changelog, media, and licence metadata.
+- Replaced development-candidate documentation with release installation, requirements, settings, limitations, support, and proprietary licence information.
+
 ## 2.2.0-dev.9
 
 - Removed blocked-mastery chat cards from player-facing chat.

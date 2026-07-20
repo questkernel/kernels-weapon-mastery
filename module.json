@@ -1,16 +1,28 @@
 {
   "id": "kernels-weapon-mastery",
-  "title": "Kernel's Weapon Mastery",
-  "description": "Foundry VTT v14 / dnd5e 5.3+ Midi-QOL automation for 2024 Weapon Mastery. Access is gated by the weapons checked for mastery in the actor's Configure Weapon Proficiencies sheet.",
-  "version": "2.2.0-dev.9",
+  "title": "Kernel's Weapon Mastery Free",
+  "description": "Free QuestKernel automation for the 2024 D&D 5e Weapon Mastery rules in Foundry VTT v14 with Midi-QOL. Access is gated by the weapons checked for mastery on the actor sheet.",
+  "version": "2.2.0",
   "compatibility": {
     "minimum": "14",
-    "verified": "14.364"
+    "verified": "14.365"
   },
   "authors": [
     {
       "name": "QuestKernel",
       "url": "https://questkernel.com"
+    }
+  ],
+  "url": "https://github.com/questkernel/kernels-weapon-mastery",
+  "manifest": "https://github.com/questkernel/kernels-weapon-mastery/releases/latest/download/module.json",
+  "download": "https://github.com/questkernel/kernels-weapon-mastery/releases/download/v2.2.0/kernels-weapon-mastery-v2.2.0.zip",
+  "bugs": "https://github.com/questkernel/kernels-weapon-mastery/issues",
+  "changelog": "https://github.com/questkernel/kernels-weapon-mastery/blob/main/CHANGELOG.md",
+  "media": [
+    {
+      "type": "setup",
+      "url": "modules/kernels-weapon-mastery/assets/qk-fantasy-round.webp",
+      "thumbnail": "modules/kernels-weapon-mastery/assets/qk-fantasy-round.webp"
     }
   ],
   "relationships": {
@@ -29,7 +41,8 @@
         "id": "midi-qol",
         "type": "module",
         "compatibility": {
-          "minimum": "14.0.0"
+          "minimum": "14.0.9",
+          "verified": "14.0.9"
         }
       }
     ],
@@ -54,6 +67,6 @@
     "styles/qkwm.css"
   ],
   "socket": true,
-  "license": "MIT",
+  "license": "LICENSE",
   "readme": "README.md"
 }

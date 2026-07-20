@@ -1,57 +1,72 @@
-# Kernel's Weapon Mastery
+# Kernel's Weapon Mastery Free
 
-Foundry VTT v14 / dnd5e 5.3+ / Midi-QOL automation for the 2024 D&D Weapon Mastery rules.
+Weapon Mastery Free is a QuestKernel module for Foundry Virtual Tabletop. It automates or assists the 2024 D&D 5e Weapon Mastery rules through Midi-QOL while keeping hidden NPC information out of player-facing cards.
 
-This module is built to keep Weapon Mastery quick at the table without handing every mastery to every character by mistake.
+This repository is the free edition. Its existing feature set remains usable without premium access. Future or expanded QuestKernel features are outside this package; visit [QuestKernel](https://questkernel.com) for project information.
 
-## What it does
+## Features
 
-- Reads the mastery property from the weapon item, with PHB fallback inference for templated/magic/silvered copies.
-- Checks that the actor has a Weapon Mastery / Weapon Master feature, or has actual mastery choices recorded on the sheet.
-- Checks weapon proficiency when enabled.
-- Checks the actor's selected mastery weapon choices when enabled.
+- Reads the mastery property from the weapon item, with 2024 PHB fallback inference for templated, magical, and silvered weapon copies.
+- Requires the weapon to be selected under the actor's **Configure Weapon Proficiencies → Mastery** choices.
 - Automates or assists Cleave, Graze, Nick, Push, Sap, Slow, Topple, and Vex.
-- Keeps player-facing chat cards clean and hides NPC names/AC where possible.
-- Whispers useful detail cards to the GM.
-
-## Important setup
-
-For player characters, the dnd5e character sheet should have the correct Weapon Mastery choices recorded under weapon proficiencies/mastery choices.
-
-Having a feature called Weapon Mastery is not enough on its own. The module checks the selected weapon choices so a character does not accidentally get every mastery from every weapon item they own. If dnd5e records mastery choices on the actor but does not create a separate feature item, those recorded choices are treated as proof that the actor has Weapon Mastery.
-
-## Settings
-
-Recommended release defaults:
-
-- Require Weapon Mastery feature: on
-- Require selected mastery weapon: on
-- Require weapon proficiency: on
-- Auto-apply conditions/effects: on
-- Auto-move Push targets: on, unless the GM prefers manual movement
-- Hide NPC names/AC from player-facing cards: on
-- Public mastery cards: brief
-- Startup notice: off
-
-## Current release-pass focus
-
-This build is a development release candidate for the public/free version. It focuses on:
-
-- Renaming the package to `kernels-weapon-mastery`.
-- Adding actor mastery-choice gating.
-- Fixing Cleave damage so the ability modifier is removed before resistance is applied.
-- Improving Topple's prone application.
-- Exposing useful Foundry settings.
-- Keeping the release package cleaner for GitHub/Foundry distribution.
+- Uses Midi-QOL for attack workflows, adjusted damage, collision-aware Push movement, and resistance or immunity handling.
+- Provides concise public chat cards and optional GM-only detail cards.
+- Avoids exposing NPC names and AC in player-facing mastery UI when the privacy setting is enabled.
 
 ## Requirements
 
-- Foundry VTT v14
-- D&D 5e system 5.3+
-- Midi-QOL 14+
+- Foundry Virtual Tabletop v14
+- D&D 5e system 5.3.3 or newer compatible 5.3 release
+- Midi-QOL 14.0.9 or newer compatible v14 release
 
 Dice So Nice is recommended but not required.
 
-## Mastery access
+## Installation
 
-The actor must have the weapon checked in **Configure Weapon Proficiencies → Mastery**. The module reads `system.traits.weaponProf.mastery.value` directly. It does not require a separate feature item named Weapon Mastery and does not use the unreliable `item.system.proficient` field.
+In Foundry's **Add-on Modules** screen, choose **Install Module** and paste this manifest URL:
+
+```text
+https://github.com/questkernel/kernels-weapon-mastery/releases/latest/download/module.json
+```
+
+For a manual installation, extract the release archive so `module.json` is located at:
+
+```text
+Data/modules/kernels-weapon-mastery/module.json
+```
+
+Enable Weapon Mastery Free and Midi-QOL in the world, then reload.
+
+## Actor setup
+
+The actor must have the weapon checked under **Configure Weapon Proficiencies → Mastery**. The module reads `system.traits.weaponProf.mastery.value` directly. A feature item named “Weapon Mastery” is not required, and merely owning a weapon with a mastery property does not grant access.
+
+## Settings
+
+The module registers these settings:
+
+- Warn when mastery is blocked
+- Hide NPC names/AC from player-facing mastery UI
+- Whisper mastery detail to the GM
+- Public mastery cards: brief or off
+- Auto-apply conditions/effects
+- Auto-move Push targets
+- Show startup notice
+- Warn when no valid Cleave target is available
+- Debug logging
+
+The release defaults enable automation and privacy protections while leaving the startup notice and debug logging off.
+
+## Limitations
+
+- The module implements its existing 2024 Weapon Mastery feature set; it is not a general weapon automation framework.
+- Homebrew weapons without a recognizable base weapon need valid dnd5e mastery data and a matching actor mastery selection.
+- Wall, token, permission, and workflow edge cases should be checked by the GM when automation reports that manual resolution is required.
+
+## Support
+
+Report reproducible free-edition issues through the [GitHub issue tracker](https://github.com/questkernel/kernels-weapon-mastery/issues). Include Foundry, dnd5e, and Midi-QOL versions plus relevant console errors.
+
+## Licence
+
+Weapon Mastery Free is proprietary QuestKernel software made available under [LICENSE](LICENSE). Free availability does not make the software open source and does not grant permission to redistribute, modify, or incorporate it beyond the licence terms.
