@@ -1,0 +1,178 @@
+/* QuestKernel Weapon Mastery — v14-safe custom chat cards.
+   Deliberately avoids dnd5e2/item-card classes so system/Midi themes cannot invert the text. */
+
+#chat-log .chat-message .qkwm-card,
+.chat-message .qkwm-card,
+.qkwm-card {
+  margin: 0.25rem 0;
+  padding: 0;
+  border: 1px solid #a98a4a;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #f8f1e4 0%, #efe1c8 100%) !important;
+  color: #21170f !important;
+  box-shadow: 0 1px 2px rgba(0,0,0,.28);
+  overflow: hidden;
+  font-family: var(--font-primary, Signika, sans-serif);
+}
+
+#chat-log .chat-message .qkwm-card *,
+.chat-message .qkwm-card *,
+.qkwm-card * {
+  color: inherit;
+  box-sizing: border-box;
+}
+
+#chat-log .chat-message .qkwm-card .qkwm-card-header,
+.chat-message .qkwm-card .qkwm-card-header,
+.qkwm-card .qkwm-card-header {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 36px;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid rgba(90, 62, 24, .32);
+  background: rgba(84, 55, 20, .08) !important;
+}
+
+#chat-log .chat-message .qkwm-card .qkwm-card-img,
+.chat-message .qkwm-card .qkwm-card-img,
+.qkwm-card .qkwm-card-img {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgba(55, 37, 16, .35);
+  border-radius: 4px;
+  object-fit: cover;
+  background: rgba(0,0,0,.08);
+}
+
+#chat-log .chat-message .qkwm-card .qkwm-card-header h3,
+.chat-message .qkwm-card .qkwm-card-header h3,
+.qkwm-card .qkwm-card-header h3 {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.1;
+  font-weight: 700;
+  color: #21170f !important;
+  text-shadow: none !important;
+}
+
+#chat-log .chat-message .qkwm-card .qkwm-card-content,
+.chat-message .qkwm-card .qkwm-card-content,
+.qkwm-card .qkwm-card-content {
+  padding: 0.5rem 0.6rem 0.6rem;
+  background: transparent !important;
+}
+
+#chat-log .chat-message .qkwm-card .qkwm-outcome,
+.chat-message .qkwm-card .qkwm-outcome,
+.qkwm-card .qkwm-outcome {
+  margin: 0 0 0.4rem;
+  font-weight: 650;
+  color: #21170f !important;
+}
+
+#chat-log .chat-message .qkwm-card .qkwm-lines,
+.chat-message .qkwm-card .qkwm-lines,
+.qkwm-card .qkwm-lines {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.2rem 0.55rem;
+  margin: 0.25rem 0 0;
+  font-size: 0.9rem;
+  color: #21170f !important;
+}
+
+#chat-log .chat-message .qkwm-card .qkwm-lines dt,
+.chat-message .qkwm-card .qkwm-lines dt,
+.qkwm-card .qkwm-lines dt {
+  margin: 0;
+  font-weight: 700;
+  color: #4a3420 !important;
+}
+
+#chat-log .chat-message .qkwm-card .qkwm-lines dd,
+.chat-message .qkwm-card .qkwm-lines dd,
+.qkwm-card .qkwm-lines dd {
+  margin: 0;
+  color: #21170f !important;
+}
+
+#chat-log .chat-message .qkwm-card .qkwm-note,
+.chat-message .qkwm-card .qkwm-note,
+.qkwm-card .qkwm-note {
+  margin: 0.45rem 0 0;
+  padding: 0.35rem 0.45rem;
+  border-left: 3px solid #9f7d35;
+  background: rgba(62, 42, 18, .08) !important;
+  border-radius: 3px;
+  font-size: 0.86rem;
+  color: #21170f !important;
+}
+
+.qkwm-dialog {
+  padding: 0.75rem;
+}
+
+.qkwm-dialog-rule {
+  margin: 0 0 0.65rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--color-border-light-tertiary, rgba(0,0,0,.2));
+  border-radius: 6px;
+  background: rgba(0,0,0,.055);
+  line-height: 1.35;
+}
+
+.qkwm-choice-list {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.qkwm-choice {
+  display: grid;
+  grid-template-columns: 2rem 1fr auto;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--color-border-light-tertiary, rgba(0,0,0,.2));
+  border-radius: 6px;
+  background: rgba(255,255,255,.06);
+  cursor: pointer;
+}
+
+.qkwm-choice:hover {
+  border-color: var(--color-border-highlight, #b68f40);
+  background: rgba(180, 143, 64, .1);
+}
+
+.qkwm-choice-index {
+  display: inline-grid;
+  place-content: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-border-light-tertiary, rgba(0,0,0,.2));
+  font-weight: 700;
+}
+
+.qkwm-choice-main {
+  min-width: 0;
+}
+
+.qkwm-choice-name {
+  font-weight: 700;
+}
+
+.qkwm-choice-meta {
+  opacity: .84;
+  font-size: .82rem;
+}
+
+.qkwm-choice-badge {
+  padding: .12rem .4rem;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  opacity: .8;
+  font-size: .75rem;
+  white-space: nowrap;
+}

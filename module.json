@@ -1,0 +1,59 @@
+{
+  "id": "kernels-weapon-mastery",
+  "title": "Kernel's Weapon Mastery",
+  "description": "Foundry VTT v14 / dnd5e 5.3+ Midi-QOL automation for 2024 Weapon Mastery. Access is gated by the weapons checked for mastery in the actor's Configure Weapon Proficiencies sheet.",
+  "version": "2.2.0-dev.9",
+  "compatibility": {
+    "minimum": "14",
+    "verified": "14.364"
+  },
+  "authors": [
+    {
+      "name": "QuestKernel",
+      "url": "https://questkernel.com"
+    }
+  ],
+  "relationships": {
+    "systems": [
+      {
+        "id": "dnd5e",
+        "type": "system",
+        "compatibility": {
+          "minimum": "5.3.0",
+          "verified": "5.3.3"
+        }
+      }
+    ],
+    "requires": [
+      {
+        "id": "midi-qol",
+        "type": "module",
+        "compatibility": {
+          "minimum": "14.0.0"
+        }
+      }
+    ],
+    "recommends": [
+      {
+        "id": "dnd-players-handbook",
+        "type": "module",
+        "compatibility": {
+          "minimum": "1.0.0"
+        }
+      },
+      {
+        "id": "dice-so-nice",
+        "type": "module"
+      }
+    ]
+  },
+  "esmodules": [
+    "scripts/qkwm-midi.js"
+  ],
+  "styles": [
+    "styles/qkwm.css"
+  ],
+  "socket": true,
+  "license": "MIT",
+  "readme": "README.md"
+}
