@@ -998,9 +998,13 @@ function masteryEffect({ mastery, sourceActor, sourceItem, targetActor, name, ic
       type: "base",
       img: icon || sourceItem?.img || QKWM.ICON,
       origin: sourceItem?.uuid,
+      start: ActiveEffect.implementation.getEffectStart(),
       duration: { value: null, units: "rounds", expiry: nativeExpiry, expired: false },
       description: `<p>${esc(note)}</p>`,
-      system: { changes: changes.map(toDnd6EffectChange) },
+      system: {
+        changes: changes.map(toDnd6EffectChange),
+        origin: { item: sourceItem?.uuid, actor: sourceActor?.uuid }
+      },
       flags
     };
   }
