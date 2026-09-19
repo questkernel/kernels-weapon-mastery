@@ -1,0 +1,76 @@
+name: Publish Weapon Mastery v2.2.1
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".release-v2.2.1"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out release source
+        uses: actions/checkout@v4
+
+      - name: Verify stable version
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(jq -r '.version' module.json)" = "2.2.1"
+          grep -q 'QKWM.VERSION = "2.2.1";' scripts/qkwm-midi.js
+
+      - name: Build Foundry module archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          zip -r kernels-weapon-mastery-v2.2.1.zip \
+            module.json \
+            scripts \
+            styles \
+            assets \
+            LICENSE \
+            README.md \
+            CHANGELOG.md
+
+      - name: Prepare release notes
+        shell: bash
+        run: |
+          cat > /tmp/release-notes.md <<'EOF'
+          ## Kernel's Weapon Mastery 2.2.1
+
+          Compatibility and chat-card release for Foundry VTT 14 and D&D 5e 6.
+
+          - Verified for Foundry VTT 14.368 and D&D 5e 6.0.3.
+          - Updated mastery handling for current D&D 5e 6 effects, statuses, movement fields, and per-attack mastery selection.
+          - Reworked mastery cards to follow current D&D 5e chat-card styling and theme variables.
+          - Restored Midi-QOL manual damage-application controls for Graze and Cleave.
+          - Corrected Cleave damage-roll metadata for D&D 5e 6.
+          - Corrected Push so square-grid diagonals travel the full selected distance while retaining collision-aware movement.
+          - Simplified Nick diagnostics while retaining actor-owner follow-up attack choices.
+          - Corrected direct dependency declaration: Weapon Mastery requires Midi-QOL without duplicating Midi-QOL's transitive dependency chain.
+          - Removed the old Free/Premium split. This is the single maintained Kernel's Weapon Mastery package.
+
+          See CHANGELOG.md for the full development history.
+          EOF
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v2.2.1 >/dev/null 2>&1; then
+            echo "v2.2.1 already exists; nothing to do."
+            exit 0
+          fi
+          gh release create v2.2.1 \
+            kernels-weapon-mastery-v2.2.1.zip \
+            module.json \
+            --target "$GITHUB_SHA" \
+            --title "Kernel's Weapon Mastery v2.2.1" \
+            --notes-file /tmp/release-notes.md
