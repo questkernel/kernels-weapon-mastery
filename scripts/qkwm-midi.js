@@ -8,7 +8,7 @@ globalThis.QKA = globalThis.QKA ?? {};
 
 QKWM.ID = "kernels-weapon-mastery";
 QKWM.LEGACY_ID = "weapon-mastery-free";
-QKWM.VERSION = "2.2.1-dev.4";
+QKWM.VERSION = "2.2.1-dev.5";
 QKWM.SOCKET = `module.${QKWM.ID}`;
 QKWM.ICON = "modules/kernels-weapon-mastery/assets/qk-fantasy-round.webp";
 QKWM.MASTERIES = new Set(["cleave", "graze", "nick", "push", "sap", "slow", "topple", "vex"]);
