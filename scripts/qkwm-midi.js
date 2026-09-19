@@ -756,6 +756,25 @@ function tokenCenter(token) {
   return token?.center ?? { x: Number(d?.x ?? 0) + w / 2, y: Number(d?.y ?? 0) + h / 2 };
 }
 
+function pushDestinationCenter(target, source, feet) {
+  const from = tokenCenter(source);
+  const current = tokenCenter(target);
+  const dx = Number(current.x) - Number(from.x);
+  const dy = Number(current.y) - Number(from.y);
+  const length = Math.hypot(dx, dy);
+  if (!Number.isFinite(length) || length < 0.001) return null;
+
+  const gridSize = Number(canvas.grid?.size ?? canvas.dimensions?.size ?? 100) || 100;
+  const sceneDistance = Number(gridFt()) || 5;
+  const pushPixels = (Number(feet) / sceneDistance) * gridSize;
+  if (!Number.isFinite(pushPixels) || pushPixels <= 0) return null;
+
+  return {
+    x: Number(current.x) + (dx / length) * pushPixels,
+    y: Number(current.y) + (dy / length) * pushPixels
+  };
+}
+
 function distanceFeet(a, b) {
   try {
     if (typeof MidiQOL?.getDistance === "function") return MidiQOL.getDistance(a, b, true);
@@ -1513,7 +1532,11 @@ async function handlePush(wf) {
 
   if (autoMove) {
     try {
-      await MidiQOL.moveTokenAwayFromPoint(target, feet, tokenCenter(token), {
+      const destination = pushDestinationCenter(target, token, feet);
+      if (!destination || typeof MidiQOL.moveToken !== "function") {
+        throw new Error("A collision-aware Midi-QOL move destination could not be prepared.");
+      }
+      await MidiQOL.moveToken(target, destination, {
         animate: true,
         ignoreWalls: false,
         ignoreTokens: false
