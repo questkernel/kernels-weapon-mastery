@@ -778,27 +778,36 @@ function sizeRank(actor, token = null) {
 
 function publicCardHtml({ mastery, item, outcome, lines = [], note = "", actions = [] }) {
   const img = item?.img || QKWM.ICON;
+  const itemName = item?.name || "Weapon Mastery";
   return `
-    <div class="qkwm-card" data-qkwm-card="public">
-      <header class="card-header flexrow qkwm-card-header">
-        <img src="${esc(img)}" alt="" class="qkwm-card-img">
-        <h3>${esc(titleCase(mastery))} Mastery</h3>
-      </header>
-      <section class="card-content qkwm-card-content">
-        <p class="qkwm-outcome">${esc(outcome)}</p>
-        ${lines.length ? `<dl class="qkwm-lines">${lines.map(l => `<dt>${esc(l.label)}</dt><dd>${esc(l.value)}</dd>`).join("")}</dl>` : ""}
-        ${note ? `<p class="qkwm-note">${esc(note)}</p>` : ""}
+    <div class="dnd5e2 qkwm-core-card">
+      <div class="chat-card qkwm-card" data-qkwm-card="public">
+        <section class="card-header no-description qkwm-card-header">
+          <div class="item-icon">
+            <img src="${esc(img)}" alt="${esc(itemName)}" class="gold-icon qkwm-card-img">
+          </div>
+          <div class="name-stacked">
+            <span class="title">${esc(titleCase(mastery))} Mastery</span>
+            <span class="subtitle">${esc(itemName)}</span>
+          </div>
+        </section>
+        <section class="card-flavor qkwm-outcome">${esc(outcome)}</section>
+        ${lines.map(line => `<p class="supplement qkwm-line"><strong>${esc(line.label)}</strong><span>${esc(line.value)}</span></p>`).join("")}
+        ${note ? `
+          <section class="card-description qkwm-note">
+            <div class="wrapper"><p>${esc(note)}</p></div>
+          </section>` : ""}
         ${actions.length ? `
-          <div class="qkwm-actions" role="group" aria-label="Nick extra attack">
+          <div class="card-buttons qkwm-actions" role="group" aria-label="Nick extra attack">
             ${actions.map(action => `
               <button type="button" class="qkwm-action-button" data-qkwm-action="nick-attack"
                 data-item-uuid="${esc(action.itemUuid)}" data-activity-id="${esc(action.activityId)}"
                 data-attack-mode="${esc(action.attackMode)}">
                 <i class="fa-solid ${action.attackMode === "thrown-offhand" ? "fa-arrow-up-right-from-square" : "fa-swords"}" aria-hidden="true"></i>
-                ${esc(action.label)}
+                <span>${esc(action.label)}</span>
               </button>`).join("")}
           </div>` : ""}
-      </section>
+      </div>
     </div>`;
 }
 
