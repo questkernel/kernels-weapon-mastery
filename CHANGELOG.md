@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.2.1-dev.3
+
+### Dependency correction
+
+- Reverted the extra direct DAE, libWrapper, and socketlib requirements added in dev.2.
+- Weapon Mastery Free directly requires only Midi-QOL; Midi-QOL owns its own dependency chain.
+- Removed the unnecessary verified-version constraint from the Midi-QOL relationship while retaining the 14.0.9 minimum, avoiding false incompatibility with compatibility-suffixed Midi builds.
+- No automation behaviour changed.
+
 ## 2.2.1-dev.2
 
 ### Dependencies
