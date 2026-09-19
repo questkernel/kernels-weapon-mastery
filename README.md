@@ -17,7 +17,7 @@ This repository is the free edition. Its existing feature set remains usable wit
 
 - Foundry Virtual Tabletop 14.367 or newer compatible v14 release (verified on 14.368)
 - D&D 5e system 5.3.3 or newer (verified on 6.0.3)
-- Midi-QOL 14.0.9 or newer compatible v14 release (verified on 14.0.11)
+- Midi-QOL 14.0.9 or newer compatible v14 release (verified on 14.0.12)
 
 Dice So Nice is recommended but not required.
 
