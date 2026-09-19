@@ -1,8 +1,8 @@
-# Kernel's Weapon Mastery Free
+# Kernel's Weapon Mastery
 
-Weapon Mastery Free is a QuestKernel module for Foundry Virtual Tabletop. It automates or assists the 2024 D&D 5e Weapon Mastery rules through Midi-QOL while keeping hidden NPC information out of player-facing cards.
+Weapon Mastery is a QuestKernel module for Foundry Virtual Tabletop. It automates or assists the 2024 D&D 5e Weapon Mastery rules through Midi-QOL while keeping hidden NPC information out of player-facing cards.
 
-This repository is the free edition. Its existing feature set remains usable without premium access. Future or expanded QuestKernel features are outside this package; visit [QuestKernel](https://questkernel.com) for project information.
+This repository contains the complete QuestKernel Weapon Mastery module. There is no separate premium edition.
 
 ## Features
 
@@ -15,15 +15,15 @@ This repository is the free edition. Its existing feature set remains usable wit
 
 ## Requirements
 
-Weapon Mastery Free runs on top of Midi-QOL.
+Weapon Mastery runs on top of Midi-QOL.
 
 - Foundry Virtual Tabletop 14.367 or newer compatible v14 release (verified on 14.368)
 - D&D 5e system 5.3.3 or newer (verified on 6.0.3)
 - Midi-QOL 14.0.9 or newer compatible v14 release
 
-Only Midi-QOL is declared as a direct hard dependency of Weapon Mastery Free. DAE, libWrapper, and socketlib belong to Midi-QOL's own dependency chain and are deliberately not duplicated here, because duplicating transitive dependency/version constraints can cause Foundry to reject an otherwise active compatible setup.
+Only Midi-QOL is declared as a direct hard dependency of Weapon Mastery. DAE, libWrapper, and socketlib belong to Midi-QOL's own dependency chain and are deliberately not duplicated here, because duplicating transitive dependency/version constraints can cause Foundry to reject an otherwise active compatible setup.
 
-The official D&D Player's Handbook module and Dice So Nice are recommended only; neither is required for Weapon Mastery Free to load.
+The official D&D Player's Handbook module and Dice So Nice are recommended only; neither is required for Weapon Mastery to load.
 
 ## Installation
 
@@ -39,7 +39,7 @@ For a manual installation, extract the release archive so `module.json` is locat
 Data/modules/kernels-weapon-mastery/module.json
 ```
 
-Enable Midi-QOL and Weapon Mastery Free in the world, then reload. Midi-QOL's own required dependencies must of course also be satisfied.
+Enable Midi-QOL and Weapon Mastery in the world, then reload. Midi-QOL's own required dependencies must of course also be satisfied.
 
 ## Actor setup
 
@@ -71,8 +71,8 @@ The release defaults enable automation and privacy protections while leaving the
 
 ## Support
 
-Report reproducible free-edition issues through the [GitHub issue tracker](https://github.com/questkernel/kernels-weapon-mastery/issues). Include Foundry, dnd5e, and Midi-QOL versions plus relevant console errors.
+Report reproducible issues through the [GitHub issue tracker](https://github.com/questkernel/kernels-weapon-mastery/issues). Include Foundry, dnd5e, and Midi-QOL versions plus relevant console errors.
 
 ## Licence
 
-Weapon Mastery Free is proprietary QuestKernel software made available under [LICENSE](LICENSE). Free availability does not make the software open source and does not grant permission to redistribute, modify, or incorporate it beyond the licence terms.
+Weapon Mastery is proprietary QuestKernel software made available under [LICENSE](LICENSE). Public availability does not make the software open source and does not grant permission to redistribute, modify, or incorporate it beyond the licence terms.
