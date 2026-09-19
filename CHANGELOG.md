@@ -11,6 +11,7 @@
 - D&D 5e 6 delegates source-turn effect expiry to the system's native `sourceStart` / `sourceEnd` lifecycle instead of rescanning world actors.
 - Topple's Prone fallback uses the current D&D 5e status-effect document API.
 - Removed the v14-obsolete async roll-evaluation option and the legacy V1 Dialog fallback.
+- Limited the legacy `HTMLElement#find` compatibility shim to D&D 5e 5.3 so D&D 5e 6 does not patch the global DOM prototype.
 
 ### Chat
 
