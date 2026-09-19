@@ -8,7 +8,7 @@ globalThis.QKA = globalThis.QKA ?? {};
 
 QKWM.ID = "kernels-weapon-mastery";
 QKWM.LEGACY_ID = "weapon-mastery-free";
-QKWM.VERSION = "2.2.1-dev.3";
+QKWM.VERSION = "2.2.1-dev.4";
 QKWM.SOCKET = `module.${QKWM.ID}`;
 QKWM.ICON = "modules/kernels-weapon-mastery/assets/qk-fantasy-round.webp";
 QKWM.MASTERIES = new Set(["cleave", "graze", "nick", "push", "sap", "slow", "topple", "vex"]);
@@ -1102,6 +1102,50 @@ async function deleteMasteryEffects(actor, mastery, sourceActor = null) {
   });
 }
 
+async function finalizeMidiDamageCard(workflow, targets = []) {
+  const message = workflow?.itemCard ?? fromUuidSyncSafe(workflow?.itemCardUuid);
+  if (!message?.update) return message ?? null;
+
+  // D&D5e 6 moved recorded targets to the typed ChatMessage system model.
+  // Midi's D&D6 damage tray also requires its workflow message marker, which a
+  // directly-created DamageOnlyWorkflow card does not reliably receive.
+  const update = { "flags.midi-qol.messageType": "damage" };
+
+  if (dnd6Plus()) {
+    const TargetsField = globalThis.dnd5e?.dataModels?.chatMessage?.fields?.TargetsField;
+    const targetSet = new Set(targets.map(target => target?.object ?? target).filter(Boolean));
+    const nativeTargets = TargetsField?.getDescriptors?.(targetSet) ?? [];
+
+    if (nativeTargets.length) {
+      const existingTargets = getProp(message, "flags.dnd5e.targets", []) ?? [];
+      const midiTargets = nativeTargets.map(descriptor => {
+        const existing = existingTargets.find(target =>
+          target?.token === descriptor.token ||
+          target?.actor === descriptor.actor ||
+          target?.uuid === descriptor.actor ||
+          target?.uuid === descriptor.token
+        );
+        return {
+          ...descriptor,
+          ...(existing ?? {}),
+          actor: descriptor.actor,
+          token: descriptor.token,
+          img: descriptor.img,
+          name: descriptor.name,
+          ac: descriptor.ac,
+          uuid: descriptor.actor
+        };
+      });
+
+      update["system.targets"] = nativeTargets;
+      update["flags.dnd5e.targets"] = midiTargets;
+    }
+  }
+
+  await message.update(update);
+  return message;
+}
+
 async function midiDamageOnly({ actor, token, target, roll, type, item, flavor }) {
   const safeFlavor = stripHtml(flavor ?? "Weapon Mastery");
   if (!midiReady()) {
@@ -1125,6 +1169,7 @@ async function midiDamageOnly({ actor, token, target, roll, type, item, flavor }
       }
     );
     await workflow.ready;
+    await finalizeMidiDamageCard(workflow, [target]);
     return workflow;
   } catch (err) {
     warn("Midi DamageOnlyWorkflow failed; falling back to direct Midi damage/apply flow", err);
@@ -1298,10 +1343,10 @@ async function handleGraze(wf) {
     await postPublicCard({
       mastery: "graze",
       actor, item, token,
-      outcome: `Graze damage dealt to ${safeTargetLabel(target)}.`,
+      outcome: `Graze damage rolled for ${safeTargetLabel(target)}.`,
       lines: [
         { label: "Damage", value: `${amount} ${type}` },
-        { label: "Auto Damage", value: "Handled by Midi-QOL" }
+        { label: "Damage Application", value: "Handled by Midi-QOL" }
       ]
     });
     await postGMDetail({
@@ -1408,14 +1453,9 @@ async function handleCleave(wf) {
       flavor: "Weapon Mastery: Cleave — adjusted damage"
     }).evaluate();
 
-    // Post the adjusted Cleave damage roll before damage application so the table can see
-    // that the ability modifier was not included. This is display-only; Midi-QOL applies
-    // the already-adjusted roll below, which allows resistance/immunity to resolve after it.
-    await safeRollToMessage(roll, {
-      speaker: makeSpeaker(actor, token, { publicCard: true }),
-      flavor: `Weapon Mastery: Cleave — adjusted damage roll (${mod > 0 ? `+${mod} ability mod not added` : mod < 0 ? `${mod} ability mod retained` : "no ability modifier"})`
-    }, { rollMode: "roll" });
-
+    // Keep the adjusted roll on the Midi DamageOnlyWorkflow card. A separate
+    // Roll.toMessage() is a plain Foundry roll and cannot host Midi's D&D6
+    // damage-application tray.
     await midiDamageOnly({
       actor,
       token,
