@@ -2,6 +2,10 @@
 
 ## 2.2.1-dev.4
 
+### Branding
+
+- Removed the “Free” edition branding. Kernel's Weapon Mastery is now the single maintained edition; the stable module id remains `kernels-weapon-mastery`.
+
 ### Damage application
 
 - Restored Midi-QOL damage-application trays for Graze and Cleave on D&D 5e 6 by marking damage-only cards as Midi workflow messages and recording their explicit typed D&D 5e targets.
