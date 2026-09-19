@@ -1447,8 +1447,9 @@ async function handleCleave(wf) {
     }
 
     const DamageRoll = CONFIG?.Dice?.DamageRoll ?? Roll;
-    const roll = await new DamageRoll(`(${formula})[${type}]`, actor.getRollData?.() ?? {}, {
+    const roll = await new DamageRoll(formula, actor.getRollData?.() ?? {}, {
       type,
+      types: [type],
       isCritical: !!(followWorkflow?.isCritical || followWorkflow?.attackRoll?.isCritical),
       flavor: "Weapon Mastery: Cleave — adjusted damage"
     }).evaluate();
@@ -1483,7 +1484,8 @@ async function handleCleave(wf) {
       outcome: "Cleave follow-up hit",
       lines: [
         { label: "Primary", value: getTokenName(primary) },
-        { label: "Damage Formula", value: `${roll.formula ?? formula}[${type}]` },
+        { label: "Damage Formula", value: roll.formula ?? formula },
+        { label: "Damage Type", value: type },
         { label: "Ability Modifier", value: mod > 0 ? `+${mod} omitted` : mod < 0 ? `${mod} retained` : "None" },
         { label: "Resistance", value: "Applied by Midi-QOL after the adjusted damage roll" }
       ]
@@ -1871,9 +1873,7 @@ async function handleNick(wf, actions = nickOfferActions(wf)) {
     outcome: actions.length ? "Nick attack choices posted" : "Nick reminder posted",
     lines: [
       ...lines,
-      { label: "Offered Attacks", value: actions.map(action => action.label).join(", ") || "none" },
-      { label: "Weapon Keys", value: Array.from(itemWeaponKeys(wf.item)).join(", ") || "none" },
-      { label: "Actor Choices", value: Array.from(actorMasteryChoiceKeys(actor)).join(", ") || "none" }
+      { label: "Offered Attacks", value: actions.map(action => action.label).join(", ") || "none" }
     ]
   });
 }
