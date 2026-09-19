@@ -2320,7 +2320,9 @@ function registerSettings() {
 }
 
 Hooks.once("init", () => {
-  installHtmlFindCompat();
+  // The HTMLElement#find shim exists only for the legacy dnd5e 5.3 / Item Piles
+  // chat-render combination. Avoid modifying the global DOM prototype on dnd5e 6.
+  if (!dnd6Plus()) installHtmlFindCompat();
   registerSettings();
 });
 
