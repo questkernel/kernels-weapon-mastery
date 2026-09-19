@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.1-dev.4
+
+### Damage application
+
+- Restored Midi-QOL damage-application trays for Graze and Cleave on D&D 5e 6 by marking damage-only cards as Midi workflow messages and recording their explicit typed D&D 5e targets.
+- Cleave now keeps its adjusted damage roll on the Midi-QOL damage-only card instead of also posting a duplicate plain roll that cannot expose Midi damage controls.
+- Graze summary wording no longer states that damage was already dealt when Midi-QOL is configured for manual application.
+
 ## 2.2.1-dev.3
 
 ### Dependency correction
