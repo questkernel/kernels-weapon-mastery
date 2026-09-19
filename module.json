@@ -35,6 +35,15 @@
           "verified": "6.0.3"
         }
       }
+    ],
+    "requires": [
+      {
+        "id": "midi-qol",
+        "type": "module",
+        "compatibility": {
+          "minimum": "14.0.9"
+        }
+      }
     ]
   },
   "esmodules": [
