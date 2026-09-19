@@ -761,8 +761,12 @@ function pushDestinationCenter(target, source, feet) {
   const current = tokenCenter(target);
   const dx = Number(current.x) - Number(from.x);
   const dy = Number(current.y) - Number(from.y);
-  const length = Math.hypot(dx, dy);
-  if (!Number.isFinite(length) || length < 0.001) return null;
+
+  // Foundry square-grid distance is measured in grid spaces, not Euclidean
+  // pixels. Normalising by the dominant axis means a 10 ft diagonal push on a
+  // 5 ft grid moves two diagonal squares instead of snapping down to one.
+  const gridLength = Math.max(Math.abs(dx), Math.abs(dy));
+  if (!Number.isFinite(gridLength) || gridLength < 0.001) return null;
 
   const gridSize = Number(canvas.grid?.size ?? canvas.dimensions?.size ?? 100) || 100;
   const sceneDistance = Number(gridFt()) || 5;
@@ -770,8 +774,8 @@ function pushDestinationCenter(target, source, feet) {
   if (!Number.isFinite(pushPixels) || pushPixels <= 0) return null;
 
   return {
-    x: Number(current.x) + (dx / length) * pushPixels,
-    y: Number(current.y) + (dy / length) * pushPixels
+    x: Number(current.x) + (dx / gridLength) * pushPixels,
+    y: Number(current.y) + (dy / gridLength) * pushPixels
   };
 }
 
