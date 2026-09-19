@@ -15,16 +15,13 @@ This repository is the free edition. Its existing feature set remains usable wit
 
 ## Requirements
 
-Weapon Mastery Free runs on top of Midi-QOL. For Foundry to activate the module, the complete required module chain must be installed and enabled:
+Weapon Mastery Free runs on top of Midi-QOL.
 
 - Foundry Virtual Tabletop 14.367 or newer compatible v14 release (verified on 14.368)
 - D&D 5e system 5.3.3 or newer (verified on 6.0.3)
-- Midi-QOL 14.0.9 or newer compatible v14 release (verified on 14.0.12)
-- DAE (Dynamic Active Effects) 14.x
-- libWrapper
-- socketlib
+- Midi-QOL 14.0.9 or newer compatible v14 release
 
-DAE, libWrapper, and socketlib are required by Midi-QOL. They are also declared directly in this package manifest so Foundry shows the complete dependency chain instead of only reporting an unresolved dependency.
+Only Midi-QOL is declared as a direct hard dependency of Weapon Mastery Free. DAE, libWrapper, and socketlib belong to Midi-QOL's own dependency chain and are deliberately not duplicated here, because duplicating transitive dependency/version constraints can cause Foundry to reject an otherwise active compatible setup.
 
 The official D&D Player's Handbook module and Dice So Nice are recommended only; neither is required for Weapon Mastery Free to load.
 
@@ -42,7 +39,7 @@ For a manual installation, extract the release archive so `module.json` is locat
 Data/modules/kernels-weapon-mastery/module.json
 ```
 
-Enable DAE, libWrapper, socketlib, Midi-QOL, and Weapon Mastery Free in the world, then reload.
+Enable Midi-QOL and Weapon Mastery Free in the world, then reload. Midi-QOL's own required dependencies must of course also be satisfied.
 
 ## Actor setup
 
