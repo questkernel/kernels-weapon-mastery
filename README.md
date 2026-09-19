@@ -10,14 +10,14 @@ This repository is the free edition. Its existing feature set remains usable wit
 - Requires the weapon to be selected under the actor's **Configure Weapon Proficiencies → Mastery** choices.
 - Automates or assists Cleave, Graze, Nick, Push, Sap, Slow, Topple, and Vex.
 - Uses Midi-QOL for attack workflows, adjusted damage, collision-aware Push movement, and resistance or immunity handling.
-- Provides concise public chat cards and optional GM-only detail cards.
+- Provides concise public chat cards and optional GM-only detail cards styled to follow the current D&D 5e chat-card presentation.
 - Avoids exposing NPC names and AC in player-facing mastery UI when the privacy setting is enabled.
 
 ## Requirements
 
-- Foundry Virtual Tabletop v14
-- D&D 5e system 5.3.3 or newer compatible 5.3 release
-- Midi-QOL 14.0.9 or newer compatible v14 release
+- Foundry Virtual Tabletop 14.367 or newer compatible v14 release (verified on 14.368)
+- D&D 5e system 5.3.3 or newer (verified on 6.0.3)
+- Midi-QOL 14.0.9 or newer compatible v14 release (verified on 14.0.11)
 
 Dice So Nice is recommended but not required.
 
@@ -40,6 +40,8 @@ Enable Weapon Mastery Free and Midi-QOL in the world, then reload.
 ## Actor setup
 
 The actor must have the weapon checked under **Configure Weapon Proficiencies → Mastery**. The module reads `system.traits.weaponProf.mastery.value` directly. A feature item named “Weapon Mastery” is not required, and merely owning a weapon with a mastery property does not grant access.
+
+On D&D 5e 6.x, the mastery selected for the individual attack roll is preferred when available. This allows alternate mastery choices such as Tactical Master to resolve the mastery actually used for that attack rather than always falling back to the weapon's default property.
 
 ## Settings
 
