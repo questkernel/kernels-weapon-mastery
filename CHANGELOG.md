@@ -1,8 +1,8 @@
 # Changelog
 
-## 2.2.1-dev.5
+## 2.2.1 — 2026-09-19
 
-### Final compatibility pass
+### Release
 
 - Fixed Push distance on square grids so the selected distance is travelled in grid spaces, including diagonals; a 10 ft Push on a 5 ft grid now moves two squares while retaining Midi-QOL collision-aware movement.
 - Fixed D&D 5e 6 Cleave damage-roll construction by passing damage type through the current DamageRoll metadata instead of embedding the type tag in the roll formula.
