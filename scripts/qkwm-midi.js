@@ -8,7 +8,7 @@ globalThis.QKA = globalThis.QKA ?? {};
 
 QKWM.ID = "kernels-weapon-mastery";
 QKWM.LEGACY_ID = "weapon-mastery-free";
-QKWM.VERSION = "2.2.0";
+QKWM.VERSION = "2.2.1-dev.1";
 QKWM.SOCKET = `module.${QKWM.ID}`;
 QKWM.ICON = "modules/kernels-weapon-mastery/assets/qk-fantasy-round.webp";
 QKWM.MASTERIES = new Set(["cleave", "graze", "nick", "push", "sap", "slow", "topple", "vex"]);
@@ -62,6 +62,16 @@ QKWM.PHB_WEAPON_KEYS = Object.freeze(Object.keys(QKWM.PHB_WEAPON_MASTERIES).sort
 QKA.weaponMastery = QKWM;
 
 const MODES = () => globalThis.CONST?.ACTIVE_EFFECT_MODES ?? { ADD: 2, MULTIPLY: 1, OVERRIDE: 5, CUSTOM: 0 };
+
+function versionAtLeast(current, minimum) {
+  current = String(current ?? "0");
+  minimum = String(minimum ?? "0");
+  return current === minimum || foundry.utils.isNewerVersion(current, minimum);
+}
+
+function dnd6Plus() {
+  return game.system?.id === "dnd5e" && versionAtLeast(game.system.version, "6.0.0");
+}
 
 function setting(key, fallback = null) {
   try { return game.settings.get(QKWM.ID, key); }
@@ -233,6 +243,12 @@ function getMastery(item, wf = null) {
   const activity = wf?.activity ?? wf?.itemCardData?.activity ?? null;
   const workflowItemData = wf?.itemData ?? wf?.item?.toObject?.() ?? null;
   const candidates = [
+    // dnd5e 6 stores the mastery actually selected for this attack on the attack roll.
+    // Prefer it over the item's default so Tactical Master and other alternate mastery
+    // choices resolve the property used for this specific attack.
+    wf?.attackRoll?.options?.mastery,
+    wf?.attackRolls?.[0]?.options?.mastery,
+    wf?.rolls?.[0]?.options?.mastery,
     wf?.options?.mastery,
     wf?.workflowOptions?.mastery,
     activity?.mastery,
@@ -934,8 +950,52 @@ function isAttackActivity(activity) {
   );
 }
 
+function toDnd6EffectChange(change) {
+  const modes = MODES();
+  let type = change?.type;
+  if (!type) {
+    if (change?.mode === modes.ADD) type = "add";
+    else if (change?.mode === modes.OVERRIDE) type = "override";
+    else if (change?.mode === modes.MULTIPLY) type = "multiply";
+    else type = "custom";
+  }
+  return {
+    key: change?.key ?? "",
+    type,
+    value: change?.value ?? "",
+    priority: change?.priority ?? null,
+    phase: change?.phase ?? "initial"
+  };
+}
+
 function masteryEffect({ mastery, sourceActor, sourceItem, targetActor, name, icon, changes = [], note = "", expiry = "sourceStart" }) {
   const combat = game.combat;
+  const flags = {
+    [QKWM.ID]: {
+      mastery,
+      sourceActorUuid: sourceActor?.uuid,
+      sourceItemUuid: sourceItem?.uuid,
+      targetActorUuid: targetActor?.uuid,
+      expiry,
+      createdRound: combat?.round ?? null,
+      createdTurn: combat?.turn ?? null
+    }
+  };
+
+  if (dnd6Plus()) {
+    const nativeExpiry = expiry === "sourceNextTurn" ? "sourceEnd" : expiry;
+    return {
+      name: name ?? `Weapon Mastery: ${titleCase(mastery)}`,
+      type: "base",
+      img: icon || sourceItem?.img || QKWM.ICON,
+      origin: sourceItem?.uuid,
+      duration: { value: null, units: "rounds", expiry: nativeExpiry, expired: false },
+      description: `<p>${esc(note)}</p>`,
+      system: { changes: changes.map(toDnd6EffectChange) },
+      flags
+    };
+  }
+
   return {
     name: name ?? `Weapon Mastery: ${titleCase(mastery)}`,
     icon: icon || sourceItem?.img || QKWM.ICON,
@@ -943,23 +1003,14 @@ function masteryEffect({ mastery, sourceActor, sourceItem, targetActor, name, ic
     duration: { rounds: 1, turns: 1, startRound: combat?.round ?? null, startTurn: combat?.turn ?? null },
     description: `<p>${esc(note)}</p>`,
     changes,
-    flags: {
-      [QKWM.ID]: {
-        mastery,
-        sourceActorUuid: sourceActor?.uuid,
-        sourceItemUuid: sourceItem?.uuid,
-        targetActorUuid: targetActor?.uuid,
-        expiry,
-        createdRound: combat?.round ?? null,
-        createdTurn: combat?.turn ?? null
-      }
-    }
+    flags
   };
 }
 
 function slowChanges() {
+  const movementRoot = dnd6Plus() ? "system.attributes.movement.speeds" : "system.attributes.movement";
   return ["walk", "fly", "swim", "burrow", "climb"].map(k => ({
-    key: `system.attributes.movement.${k}`,
+    key: `${movementRoot}.${k}`,
     mode: MODES().ADD,
     value: -10,
     priority: 20
@@ -1159,19 +1210,7 @@ async function chooseCleaveTarget(candidates) {
 
   return new Promise(resolve => {
     const DialogV2 = foundry.applications?.api?.DialogV2;
-    if (!DialogV2) {
-      new Dialog({
-        title: "Cleave Mastery",
-        content,
-        buttons: {
-          ok: { label: "Cleave", callback: html => resolve(candidates.find(t => t.id === selectedValueFromDialogHtml(html, "input[name='qkwm-target']:checked")) ?? null) },
-          cancel: { label: "Cancel", callback: () => resolve(null) }
-        },
-        close: () => resolve(null),
-        default: "ok"
-      }).render(true);
-      return;
-    }
+    if (!DialogV2) return resolve(null);
 
     const app = new DialogV2({
       window: { title: "Cleave Mastery", icon: "fa-solid fa-arrows-split-up-and-left", resizable: true },
@@ -1241,7 +1280,7 @@ async function handleGraze(wf) {
   const type = damageType(item, wf);
   for (const target of misses) {
     const DamageRoll = CONFIG?.Dice?.DamageRoll ?? Roll;
-    const roll = await new DamageRoll(`${amount}[${type}]`, actor.getRollData?.() ?? {}, { type, flavor: `Weapon Mastery: Graze` }).evaluate({ async: true });
+    const roll = await new DamageRoll(`${amount}[${type}]`, actor.getRollData?.() ?? {}, { type, flavor: `Weapon Mastery: Graze` }).evaluate();
     await midiDamageOnly({ actor, token, target, roll, type, item, flavor: "Weapon Mastery: Graze" });
     await postPublicCard({
       mastery: "graze",
@@ -1354,7 +1393,7 @@ async function handleCleave(wf) {
       type,
       isCritical: !!(followWorkflow?.isCritical || followWorkflow?.attackRoll?.isCritical),
       flavor: "Weapon Mastery: Cleave — adjusted damage"
-    }).evaluate({ async: true });
+    }).evaluate();
 
     // Post the adjusted Cleave damage roll before damage application so the table can see
     // that the ability modifier was not included. This is display-only; Midi-QOL applies
@@ -1958,10 +1997,15 @@ async function onDamageRollComplete(wf) {
   } catch (err) { warn("DamageRollComplete failed", err); }
 }
 
-function sceneAndWorldActors() {
+function sceneCombatActors(combat = game.combat) {
   const out = new Map();
-  for (const actor of game.actors ?? []) if (actor?.uuid) out.set(actor.uuid, actor);
-  for (const token of canvas.tokens?.placeables ?? []) if (token.actor?.uuid) out.set(token.actor.uuid, token.actor);
+  for (const combatant of combat?.combatants ?? []) {
+    const actor = combatant?.actor;
+    if (actor?.uuid) out.set(actor.uuid, actor);
+  }
+  for (const token of canvas.tokens?.placeables ?? []) {
+    if (token.actor?.uuid) out.set(token.actor.uuid, token.actor);
+  }
   return Array.from(out.values());
 }
 
@@ -1974,12 +2018,15 @@ function isLaterCombatPoint(point, createdRound, createdTurn) {
 }
 
 async function expireEffectsForCombat(combat, previous = {}, current = {}) {
+  // dnd5e 6 owns sourceStart/sourceEnd expiry natively through Active Effect v2.
+  // Keep this hook only as a backwards-compatible 5.3 fallback.
+  if (dnd6Plus()) return;
   if (!isGM() || !combat?.started) return;
   const previousActor = combat.combatants?.get?.(previous.combatantId)?.actor ?? null;
   const currentActor = combat.combatants?.get?.(current.combatantId)?.actor ?? null;
   if (!previousActor && !currentActor) return;
   const deletes = [];
-  for (const actor of sceneAndWorldActors()) {
+  for (const actor of sceneCombatActors(combat)) {
     for (const effect of qkEffects(actor)) {
       const expiry = effect.getFlag(QKWM.ID, "expiry");
       const source = effect.getFlag(QKWM.ID, "sourceActorUuid");
@@ -2066,15 +2113,25 @@ QKWM.actions = {
     if (hasProne()) return true;
 
     const attempts = [
-      async () => actor.toggleStatusEffect?.("prone", { active: true, overlay: false }),
-      async () => actor.toggleCondition?.("prone", { active: true, overlay: false }),
-      async () => actor.createEmbeddedDocuments?.("ActiveEffect", [{
-        name: "Prone",
-        icon: "icons/svg/falling.svg",
-        statuses: ["prone"],
-        flags: { core: { statusId: "prone" }, [QKWM.ID]: { condition: "prone" } }
-      }])
+      async () => actor.toggleStatusEffect?.("prone", { active: true, overlay: false })
     ];
+
+    if (dnd6Plus()) {
+      attempts.push(async () => {
+        const effect = await ActiveEffect.implementation.fromStatusEffect("prone");
+        return ActiveEffect.implementation.create(effect, { parent: actor, keepId: true });
+      });
+    } else {
+      attempts.push(
+        async () => actor.toggleCondition?.("prone", { active: true, overlay: false }),
+        async () => actor.createEmbeddedDocuments?.("ActiveEffect", [{
+          name: "Prone",
+          icon: "icons/svg/falling.svg",
+          statuses: ["prone"],
+          flags: { core: { statusId: "prone" }, [QKWM.ID]: { condition: "prone" } }
+        }])
+      );
+    }
 
     for (const attempt of attempts) {
       try {
