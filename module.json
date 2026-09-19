@@ -2,7 +2,7 @@
   "id": "kernels-weapon-mastery",
   "title": "Kernel's Weapon Mastery Free",
   "description": "Free QuestKernel automation for the 2024 D&D 5e Weapon Mastery rules in Foundry VTT v14 with Midi-QOL. Access is gated by the weapons checked for mastery on the actor sheet.",
-  "version": "2.2.1-dev.2",
+  "version": "2.2.1-dev.3",
   "compatibility": {
     "minimum": "14.367",
     "verified": "14.368"
@@ -41,24 +41,8 @@
         "id": "midi-qol",
         "type": "module",
         "compatibility": {
-          "minimum": "14.0.9",
-          "verified": "14.0.12"
+          "minimum": "14.0.9"
         }
-      },
-      {
-        "id": "dae",
-        "type": "module",
-        "compatibility": {
-          "minimum": "14.0.0"
-        }
-      },
-      {
-        "id": "lib-wrapper",
-        "type": "module"
-      },
-      {
-        "id": "socketlib",
-        "type": "module"
       }
     ],
     "recommends": [
