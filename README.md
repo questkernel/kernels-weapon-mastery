@@ -1,8 +1,8 @@
-# Kernel's Weapon Mastery Free
+# Kernel's Weapon Mastery
 
-Weapon Mastery Free is a QuestKernel module for Foundry Virtual Tabletop. It automates or assists the 2024 D&D 5e Weapon Mastery rules through Midi-QOL while keeping hidden NPC information out of player-facing cards.
+Weapon Mastery is a QuestKernel module for Foundry Virtual Tabletop. It automates or assists the 2024 D&D 5e Weapon Mastery rules through Midi-QOL while keeping hidden NPC information out of player-facing cards.
 
-This repository is the free edition. Its existing feature set remains usable without premium access. Future or expanded QuestKernel features are outside this package; visit [QuestKernel](https://questkernel.com) for project information.
+This repository contains the complete QuestKernel Weapon Mastery module. There is no separate premium edition.
 
 ## Features
 
@@ -10,16 +10,22 @@ This repository is the free edition. Its existing feature set remains usable wit
 - Requires the weapon to be selected under the actor's **Configure Weapon Proficiencies → Mastery** choices.
 - Automates or assists Cleave, Graze, Nick, Push, Sap, Slow, Topple, and Vex.
 - Uses Midi-QOL for attack workflows, adjusted damage, collision-aware Push movement, and resistance or immunity handling.
-- Provides concise public chat cards and optional GM-only detail cards.
+- Keeps Graze and Cleave damage-only results inside Midi-QOL workflows so D&D 5e 6 manual damage-application controls remain available.
+- Measures Push by Foundry square-grid spaces, so a 10 ft diagonal Push on a 5 ft grid moves two diagonal squares rather than being shortened by Euclidean pixel distance.
+- Provides concise public chat cards and optional GM-only detail cards styled to follow the current D&D 5e chat-card presentation.
 - Avoids exposing NPC names and AC in player-facing mastery UI when the privacy setting is enabled.
 
 ## Requirements
 
-- Foundry Virtual Tabletop v14
-- D&D 5e system 5.3.3 or newer compatible 5.3 release
-- Midi-QOL 14.0.9 or newer compatible v14 release
+Weapon Mastery runs on top of Midi-QOL.
 
-Dice So Nice is recommended but not required.
+- Foundry Virtual Tabletop 14.367 or newer compatible v14 release (verified on 14.368)
+- D&D 5e system 5.3.3 or newer (verified on 6.0.3)
+- Midi-QOL 14.0.9 or newer compatible v14 release (verified on 14.0.12)
+
+Only Midi-QOL is declared as a direct hard dependency of Weapon Mastery. DAE, libWrapper, and socketlib belong to Midi-QOL's own dependency chain and are deliberately not duplicated here, because duplicating transitive dependency/version constraints can cause Foundry to reject an otherwise active compatible setup.
+
+The official D&D Player's Handbook module and Dice So Nice are recommended only; neither is required for Weapon Mastery to load.
 
 ## Installation
 
@@ -35,11 +41,13 @@ For a manual installation, extract the release archive so `module.json` is locat
 Data/modules/kernels-weapon-mastery/module.json
 ```
 
-Enable Weapon Mastery Free and Midi-QOL in the world, then reload.
+Enable Midi-QOL and Weapon Mastery in the world, then reload. Midi-QOL's own required dependencies must of course also be satisfied.
 
 ## Actor setup
 
 The actor must have the weapon checked under **Configure Weapon Proficiencies → Mastery**. The module reads `system.traits.weaponProf.mastery.value` directly. A feature item named “Weapon Mastery” is not required, and merely owning a weapon with a mastery property does not grant access.
+
+On D&D 5e 6.x, the mastery selected for the individual attack roll is preferred when available. This allows alternate mastery choices such as Tactical Master to resolve the mastery actually used for that attack rather than always falling back to the weapon's default property.
 
 ## Settings
 
@@ -65,8 +73,8 @@ The release defaults enable automation and privacy protections while leaving the
 
 ## Support
 
-Report reproducible free-edition issues through the [GitHub issue tracker](https://github.com/questkernel/kernels-weapon-mastery/issues). Include Foundry, dnd5e, and Midi-QOL versions plus relevant console errors.
+Report reproducible issues through the [GitHub issue tracker](https://github.com/questkernel/kernels-weapon-mastery/issues). Include Foundry, dnd5e, and Midi-QOL versions plus relevant console errors.
 
 ## Licence
 
-Weapon Mastery Free is proprietary QuestKernel software made available under [LICENSE](LICENSE). Free availability does not make the software open source and does not grant permission to redistribute, modify, or incorporate it beyond the licence terms.
+Weapon Mastery is proprietary QuestKernel software made available under [LICENSE](LICENSE). Public availability does not make the software open source and does not grant permission to redistribute, modify, or incorporate it beyond the licence terms.

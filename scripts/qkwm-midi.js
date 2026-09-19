@@ -8,7 +8,7 @@ globalThis.QKA = globalThis.QKA ?? {};
 
 QKWM.ID = "kernels-weapon-mastery";
 QKWM.LEGACY_ID = "weapon-mastery-free";
-QKWM.VERSION = "2.2.0";
+QKWM.VERSION = "2.2.1-dev.5";
 QKWM.SOCKET = `module.${QKWM.ID}`;
 QKWM.ICON = "modules/kernels-weapon-mastery/assets/qk-fantasy-round.webp";
 QKWM.MASTERIES = new Set(["cleave", "graze", "nick", "push", "sap", "slow", "topple", "vex"]);
@@ -62,6 +62,16 @@ QKWM.PHB_WEAPON_KEYS = Object.freeze(Object.keys(QKWM.PHB_WEAPON_MASTERIES).sort
 QKA.weaponMastery = QKWM;
 
 const MODES = () => globalThis.CONST?.ACTIVE_EFFECT_MODES ?? { ADD: 2, MULTIPLY: 1, OVERRIDE: 5, CUSTOM: 0 };
+
+function versionAtLeast(current, minimum) {
+  current = String(current ?? "0");
+  minimum = String(minimum ?? "0");
+  return current === minimum || foundry.utils.isNewerVersion(current, minimum);
+}
+
+function dnd6Plus() {
+  return game.system?.id === "dnd5e" && versionAtLeast(game.system.version, "6.0.0");
+}
 
 function setting(key, fallback = null) {
   try { return game.settings.get(QKWM.ID, key); }
@@ -233,6 +243,12 @@ function getMastery(item, wf = null) {
   const activity = wf?.activity ?? wf?.itemCardData?.activity ?? null;
   const workflowItemData = wf?.itemData ?? wf?.item?.toObject?.() ?? null;
   const candidates = [
+    // dnd5e 6 stores the mastery actually selected for this attack on the attack roll.
+    // Prefer it over the item's default so Tactical Master and other alternate mastery
+    // choices resolve the property used for this specific attack.
+    wf?.attackRoll?.options?.mastery,
+    wf?.attackRolls?.[0]?.options?.mastery,
+    wf?.rolls?.[0]?.options?.mastery,
     wf?.options?.mastery,
     wf?.workflowOptions?.mastery,
     activity?.mastery,
@@ -740,6 +756,29 @@ function tokenCenter(token) {
   return token?.center ?? { x: Number(d?.x ?? 0) + w / 2, y: Number(d?.y ?? 0) + h / 2 };
 }
 
+function pushDestinationCenter(target, source, feet) {
+  const from = tokenCenter(source);
+  const current = tokenCenter(target);
+  const dx = Number(current.x) - Number(from.x);
+  const dy = Number(current.y) - Number(from.y);
+
+  // Foundry square-grid distance is measured in grid spaces, not Euclidean
+  // pixels. Normalising by the dominant axis means a 10 ft diagonal push on a
+  // 5 ft grid moves two diagonal squares instead of snapping down to one.
+  const gridLength = Math.max(Math.abs(dx), Math.abs(dy));
+  if (!Number.isFinite(gridLength) || gridLength < 0.001) return null;
+
+  const gridSize = Number(canvas.grid?.size ?? canvas.dimensions?.size ?? 100) || 100;
+  const sceneDistance = Number(gridFt()) || 5;
+  const pushPixels = (Number(feet) / sceneDistance) * gridSize;
+  if (!Number.isFinite(pushPixels) || pushPixels <= 0) return null;
+
+  return {
+    x: Number(current.x) + (dx / gridLength) * pushPixels,
+    y: Number(current.y) + (dy / gridLength) * pushPixels
+  };
+}
+
 function distanceFeet(a, b) {
   try {
     if (typeof MidiQOL?.getDistance === "function") return MidiQOL.getDistance(a, b, true);
@@ -762,27 +801,36 @@ function sizeRank(actor, token = null) {
 
 function publicCardHtml({ mastery, item, outcome, lines = [], note = "", actions = [] }) {
   const img = item?.img || QKWM.ICON;
+  const itemName = item?.name || "Weapon Mastery";
   return `
-    <div class="qkwm-card" data-qkwm-card="public">
-      <header class="card-header flexrow qkwm-card-header">
-        <img src="${esc(img)}" alt="" class="qkwm-card-img">
-        <h3>${esc(titleCase(mastery))} Mastery</h3>
-      </header>
-      <section class="card-content qkwm-card-content">
-        <p class="qkwm-outcome">${esc(outcome)}</p>
-        ${lines.length ? `<dl class="qkwm-lines">${lines.map(l => `<dt>${esc(l.label)}</dt><dd>${esc(l.value)}</dd>`).join("")}</dl>` : ""}
-        ${note ? `<p class="qkwm-note">${esc(note)}</p>` : ""}
+    <div class="dnd5e2 qkwm-core-card">
+      <div class="chat-card qkwm-card" data-qkwm-card="public">
+        <section class="card-header no-description qkwm-card-header">
+          <div class="item-icon">
+            <img src="${esc(img)}" alt="${esc(itemName)}" class="gold-icon qkwm-card-img">
+          </div>
+          <div class="name-stacked">
+            <span class="title">${esc(titleCase(mastery))} Mastery</span>
+            <span class="subtitle">${esc(itemName)}</span>
+          </div>
+        </section>
+        <section class="card-flavor qkwm-outcome">${esc(outcome)}</section>
+        ${lines.map(line => `<p class="supplement qkwm-line"><strong>${esc(line.label)}</strong><span>${esc(line.value)}</span></p>`).join("")}
+        ${note ? `
+          <section class="card-description qkwm-note">
+            <div class="wrapper"><p>${esc(note)}</p></div>
+          </section>` : ""}
         ${actions.length ? `
-          <div class="qkwm-actions" role="group" aria-label="Nick extra attack">
+          <div class="card-buttons qkwm-actions" role="group" aria-label="Nick extra attack">
             ${actions.map(action => `
               <button type="button" class="qkwm-action-button" data-qkwm-action="nick-attack"
                 data-item-uuid="${esc(action.itemUuid)}" data-activity-id="${esc(action.activityId)}"
                 data-attack-mode="${esc(action.attackMode)}">
                 <i class="fa-solid ${action.attackMode === "thrown-offhand" ? "fa-arrow-up-right-from-square" : "fa-swords"}" aria-hidden="true"></i>
-                ${esc(action.label)}
+                <span>${esc(action.label)}</span>
               </button>`).join("")}
           </div>` : ""}
-      </section>
+      </div>
     </div>`;
 }
 
@@ -934,8 +982,56 @@ function isAttackActivity(activity) {
   );
 }
 
+function toDnd6EffectChange(change) {
+  const modes = MODES();
+  let type = change?.type;
+  if (!type) {
+    if (change?.mode === modes.ADD) type = "add";
+    else if (change?.mode === modes.OVERRIDE) type = "override";
+    else if (change?.mode === modes.MULTIPLY) type = "multiply";
+    else type = "custom";
+  }
+  return {
+    key: change?.key ?? "",
+    type,
+    value: change?.value ?? "",
+    priority: change?.priority ?? null,
+    phase: change?.phase ?? "initial"
+  };
+}
+
 function masteryEffect({ mastery, sourceActor, sourceItem, targetActor, name, icon, changes = [], note = "", expiry = "sourceStart" }) {
   const combat = game.combat;
+  const flags = {
+    [QKWM.ID]: {
+      mastery,
+      sourceActorUuid: sourceActor?.uuid,
+      sourceItemUuid: sourceItem?.uuid,
+      targetActorUuid: targetActor?.uuid,
+      expiry,
+      createdRound: combat?.round ?? null,
+      createdTurn: combat?.turn ?? null
+    }
+  };
+
+  if (dnd6Plus()) {
+    const nativeExpiry = expiry === "sourceNextTurn" ? "sourceEnd" : expiry;
+    return {
+      name: name ?? `Weapon Mastery: ${titleCase(mastery)}`,
+      type: "base",
+      img: icon || sourceItem?.img || QKWM.ICON,
+      origin: sourceItem?.uuid,
+      start: ActiveEffect.implementation.getEffectStart(),
+      duration: { value: null, units: "rounds", expiry: nativeExpiry, expired: false },
+      description: `<p>${esc(note)}</p>`,
+      system: {
+        changes: changes.map(toDnd6EffectChange),
+        origin: { item: sourceItem?.uuid, actor: sourceActor?.uuid }
+      },
+      flags
+    };
+  }
+
   return {
     name: name ?? `Weapon Mastery: ${titleCase(mastery)}`,
     icon: icon || sourceItem?.img || QKWM.ICON,
@@ -943,23 +1039,14 @@ function masteryEffect({ mastery, sourceActor, sourceItem, targetActor, name, ic
     duration: { rounds: 1, turns: 1, startRound: combat?.round ?? null, startTurn: combat?.turn ?? null },
     description: `<p>${esc(note)}</p>`,
     changes,
-    flags: {
-      [QKWM.ID]: {
-        mastery,
-        sourceActorUuid: sourceActor?.uuid,
-        sourceItemUuid: sourceItem?.uuid,
-        targetActorUuid: targetActor?.uuid,
-        expiry,
-        createdRound: combat?.round ?? null,
-        createdTurn: combat?.turn ?? null
-      }
-    }
+    flags
   };
 }
 
 function slowChanges() {
+  const movementRoot = dnd6Plus() ? "system.attributes.movement.speeds" : "system.attributes.movement";
   return ["walk", "fly", "swim", "burrow", "climb"].map(k => ({
-    key: `system.attributes.movement.${k}`,
+    key: `${movementRoot}.${k}`,
     mode: MODES().ADD,
     value: -10,
     priority: 20
@@ -1038,6 +1125,50 @@ async function deleteMasteryEffects(actor, mastery, sourceActor = null) {
   });
 }
 
+async function finalizeMidiDamageCard(workflow, targets = []) {
+  const message = workflow?.itemCard ?? fromUuidSyncSafe(workflow?.itemCardUuid);
+  if (!message?.update) return message ?? null;
+
+  // D&D5e 6 moved recorded targets to the typed ChatMessage system model.
+  // Midi's D&D6 damage tray also requires its workflow message marker, which a
+  // directly-created DamageOnlyWorkflow card does not reliably receive.
+  const update = { "flags.midi-qol.messageType": "damage" };
+
+  if (dnd6Plus()) {
+    const TargetsField = globalThis.dnd5e?.dataModels?.chatMessage?.fields?.TargetsField;
+    const targetSet = new Set(targets.map(target => target?.object ?? target).filter(Boolean));
+    const nativeTargets = TargetsField?.getDescriptors?.(targetSet) ?? [];
+
+    if (nativeTargets.length) {
+      const existingTargets = getProp(message, "flags.dnd5e.targets", []) ?? [];
+      const midiTargets = nativeTargets.map(descriptor => {
+        const existing = existingTargets.find(target =>
+          target?.token === descriptor.token ||
+          target?.actor === descriptor.actor ||
+          target?.uuid === descriptor.actor ||
+          target?.uuid === descriptor.token
+        );
+        return {
+          ...descriptor,
+          ...(existing ?? {}),
+          actor: descriptor.actor,
+          token: descriptor.token,
+          img: descriptor.img,
+          name: descriptor.name,
+          ac: descriptor.ac,
+          uuid: descriptor.actor
+        };
+      });
+
+      update["system.targets"] = nativeTargets;
+      update["flags.dnd5e.targets"] = midiTargets;
+    }
+  }
+
+  await message.update(update);
+  return message;
+}
+
 async function midiDamageOnly({ actor, token, target, roll, type, item, flavor }) {
   const safeFlavor = stripHtml(flavor ?? "Weapon Mastery");
   if (!midiReady()) {
@@ -1061,6 +1192,7 @@ async function midiDamageOnly({ actor, token, target, roll, type, item, flavor }
       }
     );
     await workflow.ready;
+    await finalizeMidiDamageCard(workflow, [target]);
     return workflow;
   } catch (err) {
     warn("Midi DamageOnlyWorkflow failed; falling back to direct Midi damage/apply flow", err);
@@ -1159,19 +1291,7 @@ async function chooseCleaveTarget(candidates) {
 
   return new Promise(resolve => {
     const DialogV2 = foundry.applications?.api?.DialogV2;
-    if (!DialogV2) {
-      new Dialog({
-        title: "Cleave Mastery",
-        content,
-        buttons: {
-          ok: { label: "Cleave", callback: html => resolve(candidates.find(t => t.id === selectedValueFromDialogHtml(html, "input[name='qkwm-target']:checked")) ?? null) },
-          cancel: { label: "Cancel", callback: () => resolve(null) }
-        },
-        close: () => resolve(null),
-        default: "ok"
-      }).render(true);
-      return;
-    }
+    if (!DialogV2) return resolve(null);
 
     const app = new DialogV2({
       window: { title: "Cleave Mastery", icon: "fa-solid fa-arrows-split-up-and-left", resizable: true },
@@ -1241,15 +1361,15 @@ async function handleGraze(wf) {
   const type = damageType(item, wf);
   for (const target of misses) {
     const DamageRoll = CONFIG?.Dice?.DamageRoll ?? Roll;
-    const roll = await new DamageRoll(`${amount}[${type}]`, actor.getRollData?.() ?? {}, { type, flavor: `Weapon Mastery: Graze` }).evaluate({ async: true });
+    const roll = await new DamageRoll(`${amount}[${type}]`, actor.getRollData?.() ?? {}, { type, flavor: `Weapon Mastery: Graze` }).evaluate();
     await midiDamageOnly({ actor, token, target, roll, type, item, flavor: "Weapon Mastery: Graze" });
     await postPublicCard({
       mastery: "graze",
       actor, item, token,
-      outcome: `Graze damage dealt to ${safeTargetLabel(target)}.`,
+      outcome: `Graze damage rolled for ${safeTargetLabel(target)}.`,
       lines: [
         { label: "Damage", value: `${amount} ${type}` },
-        { label: "Auto Damage", value: "Handled by Midi-QOL" }
+        { label: "Damage Application", value: "Handled by Midi-QOL" }
       ]
     });
     await postGMDetail({
@@ -1350,20 +1470,16 @@ async function handleCleave(wf) {
     }
 
     const DamageRoll = CONFIG?.Dice?.DamageRoll ?? Roll;
-    const roll = await new DamageRoll(`(${formula})[${type}]`, actor.getRollData?.() ?? {}, {
+    const roll = await new DamageRoll(formula, actor.getRollData?.() ?? {}, {
       type,
+      types: [type],
       isCritical: !!(followWorkflow?.isCritical || followWorkflow?.attackRoll?.isCritical),
       flavor: "Weapon Mastery: Cleave — adjusted damage"
-    }).evaluate({ async: true });
+    }).evaluate();
 
-    // Post the adjusted Cleave damage roll before damage application so the table can see
-    // that the ability modifier was not included. This is display-only; Midi-QOL applies
-    // the already-adjusted roll below, which allows resistance/immunity to resolve after it.
-    await safeRollToMessage(roll, {
-      speaker: makeSpeaker(actor, token, { publicCard: true }),
-      flavor: `Weapon Mastery: Cleave — adjusted damage roll (${mod > 0 ? `+${mod} ability mod not added` : mod < 0 ? `${mod} ability mod retained` : "no ability modifier"})`
-    }, { rollMode: "roll" });
-
+    // Keep the adjusted roll on the Midi DamageOnlyWorkflow card. A separate
+    // Roll.toMessage() is a plain Foundry roll and cannot host Midi's D&D6
+    // damage-application tray.
     await midiDamageOnly({
       actor,
       token,
@@ -1391,7 +1507,8 @@ async function handleCleave(wf) {
       outcome: "Cleave follow-up hit",
       lines: [
         { label: "Primary", value: getTokenName(primary) },
-        { label: "Damage Formula", value: `${roll.formula ?? formula}[${type}]` },
+        { label: "Damage Formula", value: roll.formula ?? formula },
+        { label: "Damage Type", value: type },
         { label: "Ability Modifier", value: mod > 0 ? `+${mod} omitted` : mod < 0 ? `${mod} retained` : "None" },
         { label: "Resistance", value: "Applied by Midi-QOL after the adjusted damage roll" }
       ]
@@ -1419,7 +1536,11 @@ async function handlePush(wf) {
 
   if (autoMove) {
     try {
-      await MidiQOL.moveTokenAwayFromPoint(target, feet, tokenCenter(token), {
+      const destination = pushDestinationCenter(target, token, feet);
+      if (!destination || typeof MidiQOL.moveToken !== "function") {
+        throw new Error("A collision-aware Midi-QOL move destination could not be prepared.");
+      }
+      await MidiQOL.moveToken(target, destination, {
         animate: true,
         ignoreWalls: false,
         ignoreTokens: false
@@ -1779,9 +1900,7 @@ async function handleNick(wf, actions = nickOfferActions(wf)) {
     outcome: actions.length ? "Nick attack choices posted" : "Nick reminder posted",
     lines: [
       ...lines,
-      { label: "Offered Attacks", value: actions.map(action => action.label).join(", ") || "none" },
-      { label: "Weapon Keys", value: Array.from(itemWeaponKeys(wf.item)).join(", ") || "none" },
-      { label: "Actor Choices", value: Array.from(actorMasteryChoiceKeys(actor)).join(", ") || "none" }
+      { label: "Offered Attacks", value: actions.map(action => action.label).join(", ") || "none" }
     ]
   });
 }
@@ -1958,10 +2077,15 @@ async function onDamageRollComplete(wf) {
   } catch (err) { warn("DamageRollComplete failed", err); }
 }
 
-function sceneAndWorldActors() {
+function sceneCombatActors(combat = game.combat) {
   const out = new Map();
-  for (const actor of game.actors ?? []) if (actor?.uuid) out.set(actor.uuid, actor);
-  for (const token of canvas.tokens?.placeables ?? []) if (token.actor?.uuid) out.set(token.actor.uuid, token.actor);
+  for (const combatant of combat?.combatants ?? []) {
+    const actor = combatant?.actor;
+    if (actor?.uuid) out.set(actor.uuid, actor);
+  }
+  for (const token of canvas.tokens?.placeables ?? []) {
+    if (token.actor?.uuid) out.set(token.actor.uuid, token.actor);
+  }
   return Array.from(out.values());
 }
 
@@ -1974,12 +2098,15 @@ function isLaterCombatPoint(point, createdRound, createdTurn) {
 }
 
 async function expireEffectsForCombat(combat, previous = {}, current = {}) {
+  // dnd5e 6 owns sourceStart/sourceEnd expiry natively through Active Effect v2.
+  // Keep this hook only as a backwards-compatible 5.3 fallback.
+  if (dnd6Plus()) return;
   if (!isGM() || !combat?.started) return;
   const previousActor = combat.combatants?.get?.(previous.combatantId)?.actor ?? null;
   const currentActor = combat.combatants?.get?.(current.combatantId)?.actor ?? null;
   if (!previousActor && !currentActor) return;
   const deletes = [];
-  for (const actor of sceneAndWorldActors()) {
+  for (const actor of sceneCombatActors(combat)) {
     for (const effect of qkEffects(actor)) {
       const expiry = effect.getFlag(QKWM.ID, "expiry");
       const source = effect.getFlag(QKWM.ID, "sourceActorUuid");
@@ -2066,15 +2193,25 @@ QKWM.actions = {
     if (hasProne()) return true;
 
     const attempts = [
-      async () => actor.toggleStatusEffect?.("prone", { active: true, overlay: false }),
-      async () => actor.toggleCondition?.("prone", { active: true, overlay: false }),
-      async () => actor.createEmbeddedDocuments?.("ActiveEffect", [{
-        name: "Prone",
-        icon: "icons/svg/falling.svg",
-        statuses: ["prone"],
-        flags: { core: { statusId: "prone" }, [QKWM.ID]: { condition: "prone" } }
-      }])
+      async () => actor.toggleStatusEffect?.("prone", { active: true, overlay: false })
     ];
+
+    if (dnd6Plus()) {
+      attempts.push(async () => {
+        const effect = await ActiveEffect.implementation.fromStatusEffect("prone");
+        return ActiveEffect.implementation.create(effect, { parent: actor, keepId: true });
+      });
+    } else {
+      attempts.push(
+        async () => actor.toggleCondition?.("prone", { active: true, overlay: false }),
+        async () => actor.createEmbeddedDocuments?.("ActiveEffect", [{
+          name: "Prone",
+          icon: "icons/svg/falling.svg",
+          statuses: ["prone"],
+          flags: { core: { statusId: "prone" }, [QKWM.ID]: { condition: "prone" } }
+        }])
+      );
+    }
 
     for (const attempt of attempts) {
       try {
@@ -2250,12 +2387,14 @@ function registerSettings() {
 }
 
 Hooks.once("init", () => {
-  installHtmlFindCompat();
+  // The HTMLElement#find shim exists only for the legacy dnd5e 5.3 / Item Piles
+  // chat-render combination. Avoid modifying the global DOM prototype on dnd5e 6.
+  if (!dnd6Plus()) installHtmlFindCompat();
   registerSettings();
 });
 
 Hooks.once("ready", async () => {
-  // The free release uses the dnd5e character-sheet Weapon Mastery selections as the
+  // The release uses the dnd5e character-sheet Weapon Mastery selections as the
   // sole access gate and keeps blocked-mastery diagnostics out of player chat.
   if (game.user?.isGM) {
     const schema = Number(setting("schemaVersion", 0));
@@ -2275,15 +2414,15 @@ Hooks.once("ready", async () => {
   });
 
   if (!midiReady()) {
-    ui.notifications.error("QuestKernel Weapon Mastery Free needs Midi-QOL active. Enable Midi-QOL, then reload.");
+    ui.notifications.error("QuestKernel Weapon Mastery needs Midi-QOL active. Enable Midi-QOL, then reload.");
     return;
   }
 
   if (game.modules.get(QKWM.LEGACY_ID)?.active && (game.user?.isGM || game.user?.isSelf)) {
-    ui.notifications.warn("Kernel's Weapon Mastery Free: the old weapon-mastery-free package is also active. Disable the old package to prevent duplicate/competing mastery hooks.");
+    ui.notifications.warn("Kernel's Weapon Mastery: the old weapon-mastery-free package is also active. Disable the old package to prevent duplicate/competing mastery hooks.");
   }
   if (game.user?.isGM && setting("startupNotice", false)) {
-    ui.notifications.info(`Kernel's Weapon Mastery Free ${QKWM.VERSION} ready — Midi-QOL mode`);
+    ui.notifications.info(`Kernel's Weapon Mastery ${QKWM.VERSION} ready — Midi-QOL mode`);
   }
 });
 

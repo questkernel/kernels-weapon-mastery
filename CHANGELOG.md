@@ -1,5 +1,62 @@
 # Changelog
 
+## 2.2.1-dev.5
+
+### Final compatibility pass
+
+- Fixed Push distance on square grids so the selected distance is travelled in grid spaces, including diagonals; a 10 ft Push on a 5 ft grid now moves two squares while retaining Midi-QOL collision-aware movement.
+- Fixed D&D 5e 6 Cleave damage-roll construction by passing damage type through the current DamageRoll metadata instead of embedding the type tag in the roll formula.
+- Simplified Nick diagnostics so the detail card reports offered follow-up attacks without repeating internal weapon-key and actor-mastery-choice lists.
+- Synced package/runtime version markers and README compatibility notes for Foundry 14.368, D&D 5e 6.0.3, and Midi-QOL 14.0.12.
+- This remains the single maintained Kernel's Weapon Mastery package; there is no separate Free/Premium split.
+
+## 2.2.1-dev.4
+
+### Branding
+
+- Removed the “Free” edition branding. Kernel's Weapon Mastery is now the single maintained edition; the stable module id remains `kernels-weapon-mastery`.
+
+### Damage application
+
+- Restored Midi-QOL damage-application trays for Graze and Cleave on D&D 5e 6 by marking damage-only cards as Midi workflow messages and recording their explicit typed D&D 5e targets.
+- Cleave now keeps its adjusted damage roll on the Midi-QOL damage-only card instead of also posting a duplicate plain roll that cannot expose Midi damage controls.
+- Graze summary wording no longer states that damage was already dealt when Midi-QOL is configured for manual application.
+
+## 2.2.1-dev.3
+
+### Dependency correction
+
+- Reverted the extra direct DAE, libWrapper, and socketlib requirements added in dev.2.
+- Weapon Mastery Free directly requires only Midi-QOL; Midi-QOL owns its own dependency chain.
+- Removed the unnecessary verified-version constraint from the Midi-QOL relationship while retaining the 14.0.9 minimum, avoiding false incompatibility with compatibility-suffixed Midi builds.
+- No automation behaviour changed.
+
+## 2.2.1-dev.2
+
+### Dependencies
+
+- Made the complete runtime dependency chain explicit in `module.json`: Midi-QOL, DAE, libWrapper, and socketlib.
+- Updated the README to distinguish required dependencies from the optional D&D Player's Handbook and Dice So Nice modules.
+- No Weapon Mastery automation behaviour changed in this revision.
+
+## 2.2.1-dev.1
+
+### Compatibility
+
+- Verified against Foundry VTT 14.368, D&D 5e 6.0.3, and Midi-QOL 14.0.12.
+- D&D 5e 6 attack rolls now prefer the mastery selected for that specific attack, including alternate mastery choices such as Tactical Master.
+- Sap, Slow, and Vex now create native D&D 5e 6 Active Effect v2 documents with typed `system.changes`.
+- Slow uses the D&D 5e 6 `system.attributes.movement.speeds.*` fields while retaining the 5.3 compatibility path.
+- D&D 5e 6 delegates source-turn effect expiry to the system's native `sourceStart` / `sourceEnd` lifecycle instead of rescanning world actors.
+- Topple's Prone fallback uses the current D&D 5e status-effect document API.
+- Removed the v14-obsolete async roll-evaluation option and the legacy V1 Dialog fallback.
+- Limited the legacy `HTMLElement#find` compatibility shim to D&D 5e 5.3 so D&D 5e 6 does not patch the global DOM prototype.
+
+### Chat
+
+- Reworked mastery result cards to use current D&D 5e chat-card structure, fonts, spacing, description treatment, and theme variables.
+- Removed hard-coded parchment colours and broad `!important` overrides so cards follow the active Foundry/D&D chat theme.
+
 ## 2.2.0
 
 ### Fixed
