@@ -10,6 +10,8 @@ This repository contains the complete QuestKernel Weapon Mastery module. There i
 - Requires the weapon to be selected under the actor's **Configure Weapon Proficiencies → Mastery** choices.
 - Automates or assists Cleave, Graze, Nick, Push, Sap, Slow, Topple, and Vex.
 - Uses Midi-QOL for attack workflows, adjusted damage, collision-aware Push movement, and resistance or immunity handling.
+- Keeps Graze and Cleave damage-only results inside Midi-QOL workflows so D&D 5e 6 manual damage-application controls remain available.
+- Measures Push by Foundry square-grid spaces, so a 10 ft diagonal Push on a 5 ft grid moves two diagonal squares rather than being shortened by Euclidean pixel distance.
 - Provides concise public chat cards and optional GM-only detail cards styled to follow the current D&D 5e chat-card presentation.
 - Avoids exposing NPC names and AC in player-facing mastery UI when the privacy setting is enabled.
 
@@ -19,7 +21,7 @@ Weapon Mastery runs on top of Midi-QOL.
 
 - Foundry Virtual Tabletop 14.367 or newer compatible v14 release (verified on 14.368)
 - D&D 5e system 5.3.3 or newer (verified on 6.0.3)
-- Midi-QOL 14.0.9 or newer compatible v14 release
+- Midi-QOL 14.0.9 or newer compatible v14 release (verified on 14.0.12)
 
 Only Midi-QOL is declared as a direct hard dependency of Weapon Mastery. DAE, libWrapper, and socketlib belong to Midi-QOL's own dependency chain and are deliberately not duplicated here, because duplicating transitive dependency/version constraints can cause Foundry to reject an otherwise active compatible setup.
 
