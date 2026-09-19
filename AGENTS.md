@@ -1,8 +1,8 @@
-# AGENTS.md — Weapon Mastery Free
+# AGENTS.md — Weapon Mastery
 
 ## Repository Purpose
 
-This repository contains **Weapon Mastery Free**, a QuestKernel module for **Foundry Virtual Tabletop**.
+This repository contains **Weapon Mastery**, a QuestKernel module for **Foundry Virtual Tabletop**.
 
 The module provides weapon mastery functionality for the D&D 5e system. It is already functional and is being prepared for a clean public release.
 
@@ -12,13 +12,12 @@ Treat the existing implementation as the source of truth. Do not redesign workin
 
 ## Primary Goals
 
-1. Preserve all currently working Weapon Mastery Free functionality.
+1. Preserve all currently working Weapon Mastery functionality.
 2. Maintain compatibility with the current supported Foundry VTT v14 release.
 3. Maintain compatibility with the current supported D&D 5e system release.
 4. Fix confirmed defects with the smallest reliable change.
-5. Keep the free edition clearly separated from any premium or experimental features.
-6. Keep the repository suitable for public GitHub distribution and Foundry package installation.
-7. Avoid speculative refactors, broad rewrites, unnecessary dependencies, and patch stacking.
+5. Keep the repository suitable for public GitHub distribution and Foundry package installation.
+6. Avoid speculative refactors, broad rewrites, unnecessary dependencies, and patch stacking.
 
 ---
 
@@ -61,7 +60,6 @@ Do not guess at Foundry or dnd5e APIs. Verify usage against the code already pre
 - Do not add frameworks, bundlers, package managers, or runtime dependencies without a clear requirement.
 - Do not silently change user-facing behaviour.
 - Do not remove settings, hooks, mastery effects, chat output, automation, or UI elements merely to simplify code.
-- Do not add premium-only functionality to the free repository.
 - Do not copy code from another project without checking its licence.
 - Do not change the repository licence.
 - Do not expose secrets, tokens, private URLs, local paths, development credentials, or private test data.
@@ -100,7 +98,7 @@ Do not guess at Foundry or dnd5e APIs. Verify usage against the code already pre
 
 ## Weapon Mastery Behaviour
 
-The free module must remain focused on its existing Weapon Mastery feature set.
+The module must remain focused on its existing Weapon Mastery feature set.
 
 When changing mastery logic:
 
@@ -117,18 +115,14 @@ Do not generalise one mastery fix to every mastery unless the shared code path g
 
 ---
 
-## Free Edition Boundary
+## Edition and Scope
 
-This repository is the public free edition.
+This repository is the single Weapon Mastery edition. There is no separate free/premium split.
 
-- Do not add premium-only features.
-- Do not add disabled premium code as advertising.
-- Do not include private QuestKernel modules, assets, credentials, endpoints, or unreleased systems.
-- Do not introduce artificial restrictions that break the existing free feature set.
-- Public-facing wording should accurately describe the free module without promising unsupported features.
-- Any upgrade link or QuestKernel attribution must remain unobtrusive and must not interfere with module use.
-
-If a requested change appears to belong only in a premium edition, stop and flag it before implementation.
+- Do not add artificial edition gates, upgrade nags, or disabled premium-only code.
+- Do not include private QuestKernel modules, assets, credentials, endpoints, or unrelated unreleased systems.
+- Public-facing wording should describe the module simply as Kernel's Weapon Mastery.
+- Keep the current Weapon Mastery feature scope focused and coherent unless an expansion is explicitly requested.
 
 ---
 
@@ -263,9 +257,9 @@ Small, clearly requested fixes may be implemented directly after tracing the rel
 
 ## Ownership
 
-Weapon Mastery Free is proprietary QuestKernel software made available under the repository's `LICENSE`.
+Weapon Mastery is proprietary QuestKernel software made available under the repository's `LICENSE`.
 
-Free availability does not mean open source.
+Public availability does not mean open source.
 
 Do not replace the licence with MIT, GPL, Apache, Creative Commons, or another licence.
 
