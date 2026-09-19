@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.1-dev.2
+
+### Dependencies
+
+- Made the complete runtime dependency chain explicit in `module.json`: Midi-QOL, DAE, libWrapper, and socketlib.
+- Updated the README to distinguish required dependencies from the optional D&D Player's Handbook and Dice So Nice modules.
+- No Weapon Mastery automation behaviour changed in this revision.
+
 ## 2.2.1-dev.1
 
 ### Compatibility
