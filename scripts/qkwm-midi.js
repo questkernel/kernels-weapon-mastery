@@ -2394,7 +2394,7 @@ Hooks.once("init", () => {
 });
 
 Hooks.once("ready", async () => {
-  // The free release uses the dnd5e character-sheet Weapon Mastery selections as the
+  // The release uses the dnd5e character-sheet Weapon Mastery selections as the
   // sole access gate and keeps blocked-mastery diagnostics out of player chat.
   if (game.user?.isGM) {
     const schema = Number(setting("schemaVersion", 0));
@@ -2414,15 +2414,15 @@ Hooks.once("ready", async () => {
   });
 
   if (!midiReady()) {
-    ui.notifications.error("QuestKernel Weapon Mastery Free needs Midi-QOL active. Enable Midi-QOL, then reload.");
+    ui.notifications.error("QuestKernel Weapon Mastery needs Midi-QOL active. Enable Midi-QOL, then reload.");
     return;
   }
 
   if (game.modules.get(QKWM.LEGACY_ID)?.active && (game.user?.isGM || game.user?.isSelf)) {
-    ui.notifications.warn("Kernel's Weapon Mastery Free: the old weapon-mastery-free package is also active. Disable the old package to prevent duplicate/competing mastery hooks.");
+    ui.notifications.warn("Kernel's Weapon Mastery: the old weapon-mastery-free package is also active. Disable the old package to prevent duplicate/competing mastery hooks.");
   }
   if (game.user?.isGM && setting("startupNotice", false)) {
-    ui.notifications.info(`Kernel's Weapon Mastery Free ${QKWM.VERSION} ready — Midi-QOL mode`);
+    ui.notifications.info(`Kernel's Weapon Mastery ${QKWM.VERSION} ready — Midi-QOL mode`);
   }
 });
 
