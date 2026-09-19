@@ -4,7 +4,7 @@
 
 ### Compatibility
 
-- Verified against Foundry VTT 14.368, D&D 5e 6.0.3, and Midi-QOL 14.0.11.
+- Verified against Foundry VTT 14.368, D&D 5e 6.0.3, and Midi-QOL 14.0.12.
 - D&D 5e 6 attack rolls now prefer the mastery selected for that specific attack, including alternate mastery choices such as Tactical Master.
 - Sap, Slow, and Vex now create native D&D 5e 6 Active Effect v2 documents with typed `system.changes`.
 - Slow uses the D&D 5e 6 `system.attributes.movement.speeds.*` fields while retaining the 5.3 compatibility path.
