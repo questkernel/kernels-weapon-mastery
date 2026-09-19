@@ -35,28 +35,6 @@
           "verified": "6.0.3"
         }
       }
-    ],
-    "requires": [
-      {
-        "id": "midi-qol",
-        "type": "module",
-        "compatibility": {
-          "minimum": "14.0.9"
-        }
-      }
-    ],
-    "recommends": [
-      {
-        "id": "dnd-players-handbook",
-        "type": "module",
-        "compatibility": {
-          "minimum": "1.0.0"
-        }
-      },
-      {
-        "id": "dice-so-nice",
-        "type": "module"
-      }
     ]
   },
   "esmodules": [
