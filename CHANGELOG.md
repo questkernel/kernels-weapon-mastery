@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.2.1-dev.1
+
+### Compatibility
+
+- Verified against Foundry VTT 14.368, D&D 5e 6.0.3, and Midi-QOL 14.0.11.
+- D&D 5e 6 attack rolls now prefer the mastery selected for that specific attack, including alternate mastery choices such as Tactical Master.
+- Sap, Slow, and Vex now create native D&D 5e 6 Active Effect v2 documents with typed `system.changes`.
+- Slow uses the D&D 5e 6 `system.attributes.movement.speeds.*` fields while retaining the 5.3 compatibility path.
+- D&D 5e 6 delegates source-turn effect expiry to the system's native `sourceStart` / `sourceEnd` lifecycle instead of rescanning world actors.
+- Topple's Prone fallback uses the current D&D 5e status-effect document API.
+- Removed the v14-obsolete async roll-evaluation option and the legacy V1 Dialog fallback.
+
+### Chat
+
+- Reworked mastery result cards to use current D&D 5e chat-card structure, fonts, spacing, description treatment, and theme variables.
+- Removed hard-coded parchment colours and broad `!important` overrides so cards follow the active Foundry/D&D chat theme.
+
 ## 2.2.0
 
 ### Fixed
