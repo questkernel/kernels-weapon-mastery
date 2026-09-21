@@ -520,6 +520,31 @@ function tokenActor(token) {
   return token?.actor ?? token?.document?.actor ?? null;
 }
 
+function isDeadOrDefeatedToken(token) {
+  const actor = tokenActor(token);
+  if (!actor) return false;
+
+  // Prefer explicit Foundry/dnd5e status state. This preserves legitimate
+  // zero-HP-but-not-dead creatures (for example a PC making death saves).
+  if (actor.statuses?.has?.("dead") || actor.statuses?.has?.("defeated")) return true;
+
+  for (const effect of actor.effects ?? []) {
+    if (effect?.statuses?.has?.("dead") || effect?.statuses?.has?.("defeated")) return true;
+    const statusId = String(effect?.getFlag?.("core", "statusId") ?? "").toLowerCase();
+    if (statusId === "dead" || statusId === "defeated") return true;
+  }
+
+  // Foundry's combat tracker defeat flag can exist independently of an actor
+  // status effect, so treat a defeated combatant as a dead Cleave candidate too.
+  if (token?.combatant?.defeated || token?.document?.combatant?.defeated) return true;
+  const combatant = game.combat?.combatants?.find?.(c =>
+    c?.tokenId === token.id ||
+    c?.token?.id === token.id ||
+    c?.token?.document?.id === token.id
+  );
+  return !!combatant?.defeated;
+}
+
 function safeTargetLabel(token, { gm = false } = {}) {
   if (!token) return "target";
   if (gm || !setting("hideNpcInfoFromPlayers", true) || tokenActor(token)?.hasPlayerOwner) return getTokenName(token);
@@ -1243,6 +1268,7 @@ function validCleaveCandidates(attacker, primary, item) {
     if (!candidate?.actor) continue;
     if (candidate.id === attacker?.id || candidate.id === primary?.id) continue;
     if (!isGM() && candidate.document?.hidden) continue;
+    if (isDeadOrDefeatedToken(candidate)) continue;
 
     const fromPrimary = distanceFeet(primary, candidate);
     if (!Number.isFinite(fromPrimary) || fromPrimary > primaryRadius + 0.1) continue;
