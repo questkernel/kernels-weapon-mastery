@@ -1,7 +1,7 @@
 {
   "id": "kernels-weapon-mastery",
   "title": "Kernel's Weapon Mastery",
-  "description": "QuestKernel automation for the 2024 D&D 5e Weapon Mastery rules in Foundry VTT v14 with Midi-QOL. Access is gated by the weapons checked for mastery on the actor sheet.",
+  "description": "QuestKernel automation for the 2024 D&D 5e Weapon Mastery rules in Foundry VTT v14 with Midi-QOL. Characters use selected weapon masteries; optional world setting grants NPC mastery access.",
   "version": "2.2.1",
   "compatibility": {
     "minimum": "14.367",

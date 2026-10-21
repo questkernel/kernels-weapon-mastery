@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added an opt-in GM world setting to grant NPCs access to the recognised mastery property of their weapons without configuring per-weapon mastery selections on every NPC. Player-character mastery selections and existing mastery automation remain unchanged.
+
 ## 2.2.1 — 2026-09-19
 
 ### Release

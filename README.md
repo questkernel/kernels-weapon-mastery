@@ -7,7 +7,7 @@ This repository contains the complete QuestKernel Weapon Mastery module. There i
 ## Features
 
 - Reads the mastery property from the weapon item, with 2024 PHB fallback inference for templated, magical, and silvered weapon copies.
-- Requires the weapon to be selected under the actor's **Configure Weapon Proficiencies → Mastery** choices.
+- Requires the weapon to be selected under the actor's **Configure Weapon Proficiencies → Mastery** choices, except for NPCs when the optional world-level NPC mastery grant is enabled.
 - Automates or assists Cleave, Graze, Nick, Push, Sap, Slow, Topple, and Vex.
 - Uses Midi-QOL for attack workflows, adjusted damage, collision-aware Push movement, and resistance or immunity handling.
 - Keeps Graze and Cleave damage-only results inside Midi-QOL workflows so D&D 5e 6 manual damage-application controls remain available.
@@ -45,7 +45,9 @@ Enable Midi-QOL and Weapon Mastery in the world, then reload. Midi-QOL's own req
 
 ## Actor setup
 
-The actor must have the weapon checked under **Configure Weapon Proficiencies → Mastery**. The module reads `system.traits.weaponProf.mastery.value` directly. A feature item named “Weapon Mastery” is not required, and merely owning a weapon with a mastery property does not grant access.
+Character actors must have the weapon checked under **Configure Weapon Proficiencies → Mastery**. The module reads `system.traits.weaponProf.mastery.value` directly. A feature item named “Weapon Mastery” is not required, and merely owning a weapon with a mastery property does not grant access to characters.
+
+For NPCs, a GM can enable **Grant Weapon Mastery to NPCs** in the module's world settings. This lets all NPC actors use the recognised mastery property of each weapon they attack with, without adding mastery selections to their sheets. Weapons with no recognised mastery receive none; character actors continue using their existing selected weapon masteries. This setting is off by default to preserve existing worlds.
 
 On D&D 5e 6.x, the mastery selected for the individual attack roll is preferred when available. This allows alternate mastery choices such as Tactical Master to resolve the mastery actually used for that attack rather than always falling back to the weapon's default property.
 
@@ -54,6 +56,7 @@ On D&D 5e 6.x, the mastery selected for the individual attack roll is preferred 
 The module registers these settings:
 
 - Warn when mastery is blocked
+- Grant Weapon Mastery to NPCs (world setting, off by default)
 - Hide NPC names/AC from player-facing mastery UI
 - Whisper mastery detail to the GM
 - Public mastery cards: brief or off

@@ -276,13 +276,15 @@ function getMastery(item, wf = null) {
 
 QKWM.getMastery = getMastery;
 
+function npcMasteryEnabled(actor) {
+  // Opt-in world rule for NPCs only; never grants mastery to player characters.
+  return actor?.type === "npc" && setting("npcWeaponMastery", false) === true;
+}
+
 function hasWeaponMastery(actor) {
-  // Foundry dnd5e records the weapons this actor can use with Weapon Mastery
-  // directly on the character sheet under weapon proficiencies. This is the
-  // entitlement source; class/feat item names are deliberately ignored because
-  // classes such as Ranger and Rogue can receive mastery selections without a
-  // separately embedded feature item named exactly "Weapon Mastery".
-  return actorMasteryChoiceKeys(actor).size > 0;
+  // NPCs can optionally use their weapons' existing mastery properties without
+  // character-sheet selections. Other actors keep the dnd5e mastery choice gate.
+  return npcMasteryEnabled(actor) || actorMasteryChoiceKeys(actor).size > 0;
 }
 
 function asArray(value) {
@@ -416,6 +418,13 @@ function actorMasteryChoiceKeys(actor) {
 function masteryAccess(actor, item, mastery) {
   const choices = actorMasteryChoiceKeys(actor);
   const keys = itemWeaponKeys(item);
+
+  // This grants access, not a new property: only actual weapon attacks with a
+  // recognised mastery reach this branch. NPCs still use the attack's selected
+  // mastery (or the weapon's own default) through the normal Midi-QOL handlers.
+  if (npcMasteryEnabled(actor) && item?.type === "weapon" && normalizeMastery(mastery)) {
+    return { ok: true, code: "npc-mastery", choices, itemKeys: keys };
+  }
 
   if (!choices.size) {
     return {
@@ -2357,6 +2366,14 @@ function registerSettings() {
     type: Boolean,
     default: true
   });
+  game.settings.register(QKWM.ID, "npcWeaponMastery", {
+    name: "QKWM | Grant Weapon Mastery to NPCs",
+    hint: "When enabled, NPCs can use their weapons' recognised mastery properties without selecting each weapon under Configure Weapon Proficiencies. Does not affect player characters, add masteries to weapons, or modify NPC sheets.",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: false
+  });
   game.settings.register(QKWM.ID, "hideNpcInfoFromPlayers", {
     name: "QKWM | Hide NPC names/AC from player-facing mastery UI",
     hint: "Player-facing mastery cards and choice dialogs use creature labels instead of monster names and never show AC.",
@@ -2420,8 +2437,8 @@ Hooks.once("init", () => {
 });
 
 Hooks.once("ready", async () => {
-  // The release uses the dnd5e character-sheet Weapon Mastery selections as the
-  // sole access gate and keeps blocked-mastery diagnostics out of player chat.
+  // Character mastery comes from dnd5e sheet selections; NPCs can optionally
+  // use a world-level grant. Blocked-mastery diagnostics stay out of player chat.
   if (game.user?.isGM) {
     const schema = Number(setting("schemaVersion", 0));
     if (schema < 9) await game.settings.set(QKWM.ID, "schemaVersion", 9);
