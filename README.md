@@ -43,15 +43,11 @@ The module follows the weapon mastery rules; it does not grant every character m
 https://github.com/questkernel/kernels-weapon-mastery/releases/latest/download/module.json
 ```
 
-The release must be publicly accessible for other Foundry users to install it this way. Until the repository or release files are made public, the link above only works for people with access.
-
-For a manual installation, extract the release ZIP so the file sits at `Data/modules/kernels-weapon-mastery/module.json`.
-
 ## Getting started
 
 **Player characters:** select your mastered weapons under **Configure Weapon Proficiencies → Mastery** on your character sheet. Having a weapon with a mastery property is not enough by itself. If your weapon can use an alternative mastery on a particular attack, the module uses the selected attack mastery where supported.
 
-**NPCs:** the GM can enable **Grant Weapon Mastery to NPCs** under Module Settings. NPCs can then use the recognised mastery properties of weapons they attack with; you don't need to update their proficiency selections. It is **off by default** and doesn't change character mastery or write to monster sheets. A weapon with no recognised mastery still gets none.
+**NPCs:** the GM can enable **Grant Weapon Mastery to NPCs** under Module Settings. NPCs can then use the recognised mastery properties of weapons they attack with; you don't need to update their proficiency selections. It is **off by default** and doesn't change character mastery or write to monster sheets.
 
 ## GM settings
 
@@ -67,15 +63,13 @@ For a manual installation, extract the release ZIP so the file sits at `Data/mod
 
 ## Compatibility and notes
 
-- Uses the 2024 D&D 5e Weapon Mastery rules and Midi-QOL. The official Player's Handbook module and Dice So Nice are optional.
-- For D&D 5e 6, Graze and Cleave damage uses Midi-QOL's normal damage controls where applicable.
-- Push follows the square grid and checks for blocked movement.
-- Homebrew weapons need a valid weapon mastery property, or an identifiable standard weapon to inherit a recognised default.
+- Uses the 2024 D&D 5e Weapon Mastery rules and Midi-QOL.
+- Push checks for blocked movement.
+- Homebrew weapons need a valid weapon mastery property.
 - If a wall, token, permission or workflow prevents automatic resolution, the GM may need to handle the effect manually.
-- The module is a single edition. There is no separate Free or Premium package.
 
 ## Support and updates
 
 Report issues on the [GitHub issue tracker](https://github.com/questkernel/kernels-weapon-mastery/issues). Include your Foundry, D&D 5e and Midi-QOL versions and a description of what happened.
 
-For changes between versions, see the [changelog](CHANGELOG.md). Kernel's Weapon Mastery is QuestKernel software supplied under the [licence](LICENSE); publishing the package does not make the code open source.
+For changes between versions, see the [changelog](CHANGELOG.md). Kernel's Weapon Mastery is QuestKernel software supplied under the [licence](LICENSE);
