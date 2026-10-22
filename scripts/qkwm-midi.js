@@ -1,14 +1,11 @@
-/* QuestKernel Weapon Mastery — Midi-QOL build
- * Foundry v14 / dnd5e 5.3+ / Midi-QOL
- * Public chat deliberately avoids target AC and hidden NPC names.
- */
+/* Kernel's Weapon Mastery — Foundry v14, D&D 5e and Midi-QOL. */
 
 const QKWM = globalThis.KernelsWeaponMastery = globalThis.KernelsWeaponMastery ?? {};
 globalThis.QKA = globalThis.QKA ?? {};
 
 QKWM.ID = "kernels-weapon-mastery";
 QKWM.LEGACY_ID = "weapon-mastery-free";
-QKWM.VERSION = "2.2.1";
+QKWM.VERSION = "2.2.2";
 QKWM.SOCKET = `module.${QKWM.ID}`;
 QKWM.ICON = "modules/kernels-weapon-mastery/assets/qk-fantasy-round.webp";
 QKWM.MASTERIES = new Set(["cleave", "graze", "nick", "push", "sap", "slow", "topple", "vex"]);
@@ -277,13 +274,10 @@ function getMastery(item, wf = null) {
 QKWM.getMastery = getMastery;
 
 function npcMasteryEnabled(actor) {
-  // Opt-in world rule for NPCs only; never grants mastery to player characters.
   return actor?.type === "npc" && setting("npcWeaponMastery", false) === true;
 }
 
 function hasWeaponMastery(actor) {
-  // NPCs can optionally use their weapons' existing mastery properties without
-  // character-sheet selections. Other actors keep the dnd5e mastery choice gate.
   return npcMasteryEnabled(actor) || actorMasteryChoiceKeys(actor).size > 0;
 }
 
@@ -419,9 +413,7 @@ function masteryAccess(actor, item, mastery) {
   const choices = actorMasteryChoiceKeys(actor);
   const keys = itemWeaponKeys(item);
 
-  // This grants access, not a new property: only actual weapon attacks with a
-  // recognised mastery reach this branch. NPCs still use the attack's selected
-  // mastery (or the weapon's own default) through the normal Midi-QOL handlers.
+  // NPC access doesn't add a mastery property to the weapon.
   if (npcMasteryEnabled(actor) && item?.type === "weapon" && normalizeMastery(mastery)) {
     return { ok: true, code: "npc-mastery", choices, itemKeys: keys };
   }
@@ -2437,8 +2429,6 @@ Hooks.once("init", () => {
 });
 
 Hooks.once("ready", async () => {
-  // Character mastery comes from dnd5e sheet selections; NPCs can optionally
-  // use a world-level grant. Blocked-mastery diagnostics stay out of player chat.
   if (game.user?.isGM) {
     const schema = Number(setting("schemaVersion", 0));
     if (schema < 9) await game.settings.set(QKWM.ID, "schemaVersion", 9);

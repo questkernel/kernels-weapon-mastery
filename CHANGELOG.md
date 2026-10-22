@@ -1,8 +1,12 @@
 # Changelog
 
-## Unreleased
+## 2.2.2 — 2026-10-22
 
-- Added an opt-in GM world setting to grant NPCs access to the recognised mastery property of their weapons without configuring per-weapon mastery selections on every NPC. Player-character mastery selections and existing mastery automation remain unchanged.
+- Added an optional GM setting so NPCs can use their weapons' mastery properties without per-weapon mastery selections. Player characters still need their normal mastery choices.
+- Cleave no longer offers defeated or dead tokens as follow-up targets.
+- Updated the Foundry 14 Midi-QOL minimum to 14.0.12.
+- Improved the README with a player-first overview, mastery reference, quick links and clearer setup instructions.
+- Simplified routine source comments without changing combat behaviour.
 
 ## 2.2.1 — 2026-09-19
 

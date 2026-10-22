@@ -1,6 +1,4 @@
-/* QuestKernel Weapon Mastery — Foundry v14 / dnd5e 6 chat presentation.
-   The mastery result is deliberately a lightweight supplemental card, but it
-   uses dnd5e's current card anatomy, fonts, spacing, theme variables and buttons. */
+/* Weapon Mastery chat cards and choice dialogs. */
 
 .qkwm-core-card {
   color: var(--color-text-primary);
