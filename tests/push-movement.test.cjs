@@ -1,0 +1,98 @@
+"use strict";
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const code = fs.readFileSync(path.join(__dirname, "..", "scripts", "qkwm-midi.js"), "utf8");
+const context = {
+  console,
+  Hooks: { once() {}, on() {} },
+  game: { user: { isGM: true }, settings: { get() { return true; } } },
+  foundry: { utils: { getProperty() {}, isNewerVersion() { return true; } } },
+  canvas: { scene: { grid: { distance: 5 } },
+    grid: { size: 100, getSnappedPoint: p => ({x: Math.round(p.x / 100) * 100, y: Math.round(p.y / 100) * 100}) } },
+  CONFIG: { Token: { movement: { defaultAction: "walk" } } },
+  CONST: { GRID_SNAPPING_MODES: { CENTER: 1, TOP_LEFT_VERTEX: 16 } },
+};
+vm.createContext(context);
+vm.runInContext(code, context, { filename: "qkwm-midi.js" });
+
+const source = { center: { x: 50, y: 50 } };
+let calls = [];
+function makeToken({ x = 100, y = 0, blocked = false, stopAt = null, width = 1, height = 1 } = {}) {
+  const document = {
+    uuid: "Scene.test.Token.victim", x, y, width, height,
+    async move(waypoint, options) {
+      calls.push({ waypoint, options });
+      if (blocked) return false;
+      this.x = stopAt == null ? waypoint.x : stopAt;
+      this.y = waypoint.y;
+      return stopAt == null;
+    }
+  };
+  return { document, actor: { system: { traits: { size: "med" } } },
+    get center() { return { x: document.x + 50 * width, y: document.y + 50 * height }; } };
+}
+
+async function run() {
+  // 1 square between centres; 10 ft should advance 2 squares.
+  calls = [];
+  const medium = makeToken();
+  assert.equal(await context.movePushTarget(medium, source, 10), true);
+  assert.equal(medium.document.x, 300);
+  assert.equal(medium.document.y, 0);
+  assert.equal(calls[0].waypoint.forced, true);
+  assert.equal(calls[0].options.constrainOptions.ignoreWalls, false);
+  assert.equal(calls[0].options.constrainOptions.ignoreTokens, false);
+
+  // A blocked move is not reported as successful.
+  calls = [];
+  const wall = makeToken({ blocked: true });
+  assert.equal(await context.movePushTarget(wall, source, 10), false);
+  assert.equal(wall.document.x, 100);
+
+  // Even a constrained partial move is truthfully recognised.
+  calls = [];
+  const partial = makeToken({ stopAt: 200 });
+  assert.equal(await context.movePushTarget(partial, source, 10), true);
+  assert.equal(partial.document.x, 200);
+
+  // Diagonal push advances two spaces on a 5ft square grid.
+  calls = [];
+  const diagonal = makeToken({ x: 100, y: 100 });
+  assert.equal(await context.movePushTarget(diagonal, source, 10), true);
+  assert.equal(diagonal.document.x, 300);
+  assert.equal(diagonal.document.y, 300);
+
+  // Large tokens stay on grid vertices rather than half-cell offsets.
+  calls = [];
+  const large = makeToken({ x: 100, y: 0, width: 2, height: 2 });
+  assert.equal(await context.movePushTarget(large, source, 10), true);
+  assert.equal(large.document.x, 300);
+  assert.equal(large.document.y, 100);
+
+  // Player push uses an explicit token UUID and an actual GM result.
+  context.game.user.isGM = false;
+  let received = null;
+  context.MidiQOL = {
+    async moveToken(...args) { received = args; return true; }
+  };
+  const playerTarget = makeToken();
+  assert.equal(await context.movePushTarget(playerTarget, source, 5), true);
+  assert.equal(received[0], "Scene.test.Token.victim");
+  assert.equal(received[1].x, 250);
+  assert.equal(received[2].ignoreWalls, false);
+  assert.equal(received[2].ignoreTokens, false);
+
+  // Silent undefined from Midi was previously treated as successful.
+  context.MidiQOL.moveToken = async () => undefined;
+  assert.equal(await context.movePushTarget(makeToken(), source, 10), false);
+  context.MidiQOL.moveToken = async () => false;
+  assert.equal(await context.movePushTarget(makeToken(), source, 10), false);
+  assert.equal(await context.movePushTarget(makeToken(), null, 10), false);
+
+  console.log("Push mastery movement: 8 targeted cases passed.");
+}
+
+run().catch(error => { console.error(error); process.exitCode = 1; });

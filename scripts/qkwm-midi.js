@@ -5,7 +5,7 @@ globalThis.QKA = globalThis.QKA ?? {};
 
 QKWM.ID = "kernels-weapon-mastery";
 QKWM.LEGACY_ID = "weapon-mastery-free";
-QKWM.VERSION = "2.2.2";
+QKWM.VERSION = "2.2.3-dev.1";
 QKWM.SOCKET = `module.${QKWM.ID}`;
 QKWM.ICON = "modules/kernels-weapon-mastery/assets/qk-fantasy-round.webp";
 QKWM.MASTERIES = new Set(["cleave", "graze", "nick", "push", "sap", "slow", "topple", "vex"]);
@@ -805,6 +805,50 @@ function pushDestinationCenter(target, source, feet) {
   };
 }
 
+/**
+ * Move a Push target using the Foundry 14 movement lifecycle. On the GM
+ * client, use TokenDocument.move() so collision checks and its boolean result
+ * are authoritative. Players delegate to Midi-QOL's execute-as-GM API,
+ * passing the TokenDocument UUID (not a workflow token wrapper).
+ */
+async function movePushTarget(target, source, feet) {
+  if (!target || !source) return false;
+  const doc = target?.document ?? target;
+  const destination = pushDestinationCenter(target, source, feet);
+  if (!doc?.uuid || !destination) return false;
+
+  const options = { animate: true, ignoreWalls: false, ignoreTokens: false };
+  if (isGM() && typeof doc.move === "function") {
+    const gridSize = Number(canvas.grid?.size ?? canvas.dimensions?.size ?? 100) || 100;
+    // Snap the token's TOP-LEFT position, not its centre; centering on an
+    // individual grid cell misaligns Large (2x2) and other multi-cell tokens.
+    const topLeft = {
+      x: destination.x - Number(doc.width ?? 1) * gridSize / 2,
+      y: destination.y - Number(doc.height ?? 1) * gridSize / 2
+    };
+    const snapped = canvas.grid?.getSnappedPoint?.(topLeft, {
+      mode: CONST.GRID_SNAPPING_MODES.TOP_LEFT_VERTEX
+    }) ?? topLeft;
+    const before = { x: Number(doc.x), y: Number(doc.y) };
+    await doc.move({
+      x: snapped.x,
+      y: snapped.y,
+      action: CONFIG.Token.movement.defaultAction,
+      forced: true,
+      snapped: true
+    }, {
+      constrainOptions: { ignoreWalls: false, ignoreTokens: false, ignoreCost: true },
+      autoRotate: false
+    });
+    // A constrained or interrupted move can return false. Report only actual
+    // movement, including a valid shorter move stopped by a wall.
+    return Math.hypot(Number(doc.x) - before.x, Number(doc.y) - before.y) > 0.5;
+  }
+
+  if (typeof globalThis.MidiQOL?.moveToken !== "function") return false;
+  return (await MidiQOL.moveToken(doc.uuid, destination, options)) === true;
+}
+
 function distanceFeet(a, b) {
   try {
     if (typeof MidiQOL?.getDistance === "function") return MidiQOL.getDistance(a, b, true);
@@ -1563,16 +1607,8 @@ async function handlePush(wf) {
 
   if (autoMove) {
     try {
-      const destination = pushDestinationCenter(target, token, feet);
-      if (!destination || typeof MidiQOL.moveToken !== "function") {
-        throw new Error("A collision-aware Midi-QOL move destination could not be prepared.");
-      }
-      await MidiQOL.moveToken(target, destination, {
-        animate: true,
-        ignoreWalls: false,
-        ignoreTokens: false
-      });
-      moved = true;
+      moved = await movePushTarget(target, token, feet);
+      if (!moved) ui.notifications.warn("Weapon Mastery: Push was blocked or the target did not move. Move it manually.");
     } catch (err) {
       warn("Push auto-move failed", err);
       ui.notifications.warn("Weapon Mastery: Push could not move the target automatically. Move it manually.");

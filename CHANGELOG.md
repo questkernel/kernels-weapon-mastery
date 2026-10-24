@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.2.3-dev.1 — Push movement on Foundry v14
+
+- Restored collision-aware automatic Push on the GM client through Foundry's native TokenDocument.move lifecycle, retaining forced movement and wall/token blocking.
+- Player-initiated Push uses Midi-QOL's GM execution with an explicit TokenDocument UUID.
+- Treat movement as successful only when Foundry reports a movement or the document position actually changes. A blocked or unresolved move now warns rather than claiming success.
+- Snap token top-left coordinates to grid vertices so Large (2x2) targets do not become offset by half a grid space.
+- Added GM, player, diagonal, large-token, partial/blocked and silent-Midi-failure regression tests.
+- Dev source version only; the module's release download URL remains pointed at the last published stable release (v2.2.2) pending a new release.
+
 ## 2.2.2 — 2026-10-22
 
 - Added an optional GM setting so NPCs can use their weapons' mastery properties without per-weapon mastery selections. Player characters still need their normal mastery choices.
