@@ -5,7 +5,7 @@ globalThis.QKA = globalThis.QKA ?? {};
 
 QKWM.ID = "kernels-weapon-mastery";
 QKWM.LEGACY_ID = "weapon-mastery-free";
-QKWM.VERSION = "2.2.3-dev.3";
+QKWM.VERSION = "2.2.3-dev.4";
 QKWM.SOCKET = `module.${QKWM.ID}`;
 QKWM.ICON = "modules/kernels-weapon-mastery/assets/qk-fantasy-round.webp";
 QKWM.MASTERIES = new Set(["cleave", "graze", "nick", "push", "sap", "slow", "topple", "vex"]);
@@ -811,11 +811,20 @@ function pushDestinationCenter(target, source, feet) {
  * are authoritative. Players delegate to Midi-QOL's execute-as-GM API,
  * passing the TokenDocument UUID (not a workflow token wrapper).
  */
+function pushFailure(code, detail = {}) {
+  QKWM.lastPushFailure = { code, ...detail };
+  warn("Push movement declined", QKWM.lastPushFailure);
+  return false;
+}
+
 async function movePushTarget(target, source, feet) {
-  if (!target || !source) return false;
+  QKWM.lastPushFailure = null;
+  if (!target) return pushFailure("missing-target");
+  if (!source) return pushFailure("missing-attacker-token");
   const doc = target?.document ?? target;
+  if (!doc?.uuid) return pushFailure("missing-target-uuid");
   const destination = pushDestinationCenter(target, source, feet);
-  if (!doc?.uuid || !destination) return false;
+  if (!destination) return pushFailure("invalid-push-direction", { feet });
 
   const options = { animate: true, ignoreWalls: false, ignoreTokens: false };
   // Foundry v14 animates the token display separately from the document's
@@ -853,10 +862,19 @@ async function movePushTarget(target, source, feet) {
     });
     // Foundry v14 returns a boolean for completed movement. During animation,
     // document coordinates can lag behind that result. Preserve partial moves.
-    return completed === true || positionChanged();
+    if (completed === true || positionChanged()) return true;
+    return pushFailure("foundry-move-rejected", {
+      gm: true,
+      targetUuid: doc.uuid,
+      from: before,
+      destination: snapped,
+      returned: completed,
+      movementState: doc.movement?.state ?? null,
+      movementConstrained: doc.movement?.constrained ?? null
+    });
   }
 
-  if (typeof globalThis.MidiQOL?.moveToken !== "function") return false;
+  if (typeof globalThis.MidiQOL?.moveToken !== "function") return pushFailure("midi-movement-api-unavailable");
 
   // In Foundry v14 a TokenDocument.move() operation is reported via the
   // moveToken hook on every connected client, not necessarily by updateToken.
@@ -877,7 +895,16 @@ async function movePushTarget(target, source, feet) {
     // including animation, rather than treating a missing socket result as
     // failure immediately.
     const settle = new Promise(resolve => { timer = setTimeout(() => resolve(false), 5000); });
-    return await Promise.race([movementObserved, settle]);
+    const confirmed = await Promise.race([movementObserved, settle]);
+    if (confirmed) return true;
+    return pushFailure("midi-gm-move-unconfirmed", {
+      gm: false,
+      targetUuid: doc.uuid,
+      from: before,
+      destination,
+      returned: result ?? null,
+      movementState: doc.movement?.state ?? null
+    });
   } finally {
     if (timer) clearTimeout(timer);
     Hooks.off("moveToken", hookId);
@@ -1643,7 +1670,10 @@ async function handlePush(wf) {
   if (autoMove) {
     try {
       moved = await movePushTarget(target, token, feet);
-      if (!moved) ui.notifications.warn("Weapon Mastery: Push was blocked or the target did not move. Move it manually.");
+      if (!moved) {
+        const code = QKWM.lastPushFailure?.code ?? "movement-not-confirmed";
+        ui.notifications.warn(`Weapon Mastery: Push not moved (${code}). See console for details.`);
+      }
     } catch (err) {
       warn("Push auto-move failed", err);
       ui.notifications.warn("Weapon Mastery: Push could not move the target automatically. Move it manually.");

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.3-dev.4 — Diagnose unsuccessful Push without changing movement
+
+- Replace the ambiguous Push failure toast with a distinct branch identifier: missing attacker/target, invalid direction, Foundry rejecting movement, or Midi not confirming the remote GM movement.
+- Log the movement outcome, target UUID, attempted position, GM context and movement state to the browser console for diagnosis.
+- No change to token movement calls, collision settings, mastery triggers or other mastery effects.
+- Diagnostic-only dev build; not release-ready until verified with a real Foundry 14.369 / D&D5e 6.0.6 workflow.
+
 ## 2.2.3-dev.3 — Use Foundry v14 movement lifecycle for Push confirmation
 
 - Correct the player-side Push confirmation to listen for the official v14 moveToken hook, which carries passed movement waypoints, rather than the generic updateToken hook used by the earlier workaround.

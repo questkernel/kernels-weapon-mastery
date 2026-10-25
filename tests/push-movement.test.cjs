@@ -82,6 +82,7 @@ async function run() {
   const wall = makeToken({ blocked: true });
   assert.equal(await context.movePushTarget(wall, source, 10), false);
   assert.equal(wall.document.x, 100);
+  assert.equal(context.KernelsWeaponMastery.lastPushFailure?.code, "foundry-move-rejected");
 
   // Even a constrained partial move is truthfully recognised.
   calls = [];
@@ -156,7 +157,9 @@ async function run() {
   assert.equal(await context.movePushTarget(makeToken(), source, 10), false);
   context.MidiQOL.moveToken = async () => false;
   assert.equal(await context.movePushTarget(makeToken(), source, 10), false);
+  assert.equal(context.KernelsWeaponMastery.lastPushFailure?.code, "midi-gm-move-unconfirmed");
   assert.equal(await context.movePushTarget(makeToken(), null, 10), false);
+  assert.equal(context.KernelsWeaponMastery.lastPushFailure?.code, "missing-attacker-token");
   assert.equal(tokenMovementListeners.size, 0);
 
   console.log("Push mastery movement: 13 targeted cases passed.");
