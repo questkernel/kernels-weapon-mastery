@@ -5,7 +5,7 @@ globalThis.QKA = globalThis.QKA ?? {};
 
 QKWM.ID = "kernels-weapon-mastery";
 QKWM.LEGACY_ID = "weapon-mastery-free";
-QKWM.VERSION = "2.2.3-dev.2";
+QKWM.VERSION = "2.2.3-dev.3";
 QKWM.SOCKET = `module.${QKWM.ID}`;
 QKWM.ICON = "modules/kernels-weapon-mastery/assets/qk-fantasy-round.webp";
 QKWM.MASTERIES = new Set(["cleave", "graze", "nick", "push", "sap", "slow", "topple", "vex"]);
@@ -818,8 +818,17 @@ async function movePushTarget(target, source, feet) {
   if (!doc?.uuid || !destination) return false;
 
   const options = { animate: true, ignoreWalls: false, ignoreTokens: false };
-  const before = { x: Number(doc.x), y: Number(doc.y) };
-  const positionChanged = () => Math.hypot(Number(doc.x) - before.x, Number(doc.y) - before.y) > 0.5;
+  // Foundry v14 animates the token display separately from the document's
+  // committed position; compare source coordinates, not animated transforms.
+  const committedPosition = () => ({
+    x: Number(doc._source?.x ?? doc.x),
+    y: Number(doc._source?.y ?? doc.y)
+  });
+  const before = committedPosition();
+  const positionChanged = () => {
+    const now = committedPosition();
+    return Math.hypot(now.x - before.x, now.y - before.y) > 0.5;
+  };
 
   if (isGM() && typeof doc.move === "function") {
     const gridSize = Number(canvas.grid?.size ?? canvas.dimensions?.size ?? 100) || 100;
@@ -849,26 +858,29 @@ async function movePushTarget(target, source, feet) {
 
   if (typeof globalThis.MidiQOL?.moveToken !== "function") return false;
 
-  // Midi's socket-routed GM movement may complete without returning the native
-  // boolean to the attacking player. Observe the actual TokenDocument update
-  // rather than claiming failure while its movement animation is playing.
+  // In Foundry v14 a TokenDocument.move() operation is reported via the
+  // moveToken hook on every connected client, not necessarily by updateToken.
+  // Midi's GM socket can return before the movement confirmation reaches the
+  // player. The event's passed waypoints prove actual movement; a planned or
+  // wholly blocked movement has no passed waypoints.
   let confirmMovement;
   const movementObserved = new Promise(resolve => { confirmMovement = resolve; });
-  const hookId = Hooks.on("updateToken", (updated, change) => {
+  const hookId = Hooks.on("moveToken", (updated, movement) => {
     if (updated?.uuid !== doc.uuid) return;
-    const x = Number(change?.x ?? updated.x);
-    const y = Number(change?.y ?? updated.y);
-    if (Math.hypot(x - before.x, y - before.y) > 0.5) confirmMovement(true);
+    if (movement?.passed?.waypoints?.length > 0) confirmMovement(true);
   });
   let timer;
   try {
     const result = await MidiQOL.moveToken(doc.uuid, destination, options);
     if (result === true || positionChanged()) return true;
-    const settle = new Promise(resolve => { timer = setTimeout(() => resolve(false), 1500); });
+    // Allow time for the remote GM movement to be propagated to this client,
+    // including animation, rather than treating a missing socket result as
+    // failure immediately.
+    const settle = new Promise(resolve => { timer = setTimeout(() => resolve(false), 5000); });
     return await Promise.race([movementObserved, settle]);
   } finally {
     if (timer) clearTimeout(timer);
-    Hooks.off("updateToken", hookId);
+    Hooks.off("moveToken", hookId);
   }
 }
 

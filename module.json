@@ -2,7 +2,7 @@
   "id": "kernels-weapon-mastery",
   "title": "Kernel's Weapon Mastery",
   "description": "Adds the 2024 D&D 5e Weapon Mastery effects to combat in Foundry VTT with Midi-QOL. GMs can optionally grant weapon mastery to NPCs.",
-  "version": "2.2.3-dev.2",
+  "version": "2.2.3-dev.3",
   "compatibility": {
     "minimum": "14.367",
     "verified": "14.368"

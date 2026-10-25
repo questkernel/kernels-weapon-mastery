@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.3-dev.3 — Use Foundry v14 movement lifecycle for Push confirmation
+
+- Correct the player-side Push confirmation to listen for the official v14 moveToken hook, which carries passed movement waypoints, rather than the generic updateToken hook used by the earlier workaround.
+- Compare committed TokenDocument._source coordinates when the rendered token/document position is still animating.
+- Retain Midi-QOL's existing GM-socket movement, collision checking and Large-token grid alignment; allow remote updates to reach the player before reporting an unconfirmed push.
+- Test movement confirmations with no Midi return value, unchanged animated x/y, blocked paths, unrelated tokens and movement plans with no passed waypoints.
+- Note: The D&D 5e 6 public Midi-QOL distribution is now v14.6.x; the installed 14.0.12-dnd6.23 is a custom compatibility build. Do not silently replace it or raise the release minimum until that migration is verified.
+
 ## 2.2.3-dev.2 — Correct Push movement confirmation
 
 - Use the Foundry v14 TokenDocument.move() completion boolean for GM pushes, even when the token's local x/y coordinates have not refreshed yet.
