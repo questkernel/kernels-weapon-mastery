@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.3-dev.2 — Correct Push movement confirmation
+
+- Use the Foundry v14 TokenDocument.move() completion boolean for GM pushes, even when the token's local x/y coordinates have not refreshed yet.
+- For player-triggered Push via Midi-QOL's GM socket, observe the specific target's updateToken position event when the helper returns no completion status; allow a brief propagation window.
+- Report a blocked/failed Push only when neither the movement API nor a real token position change confirms movement. Remove listeners and timers after each request.
+- Preserve the collision-aware token movement, Large-token snapping, and all other masteries.
+- Extend tests for animated GM movement, asynchronous player movement, unrelated token updates, and real failures.
+
 ## 2.2.3-dev.1 — Push movement on Foundry v14
 
 - Restored collision-aware automatic Push on the GM client through Foundry's native TokenDocument.move lifecycle, retaining forced movement and wall/token blocking.

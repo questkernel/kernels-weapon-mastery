@@ -5,9 +5,21 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const code = fs.readFileSync(path.join(__dirname, "..", "scripts", "qkwm-midi.js"), "utf8");
+const tokenUpdateListeners = new Set();
 const context = {
   console,
-  Hooks: { once() {}, on() {} },
+  setTimeout,
+  clearTimeout,
+  Hooks: {
+    once() {},
+    on(event, handler) {
+      if (event === "updateToken") tokenUpdateListeners.add(handler);
+      return handler;
+    },
+    off(event, handler) {
+      if (event === "updateToken") tokenUpdateListeners.delete(handler);
+    }
+  },
   game: { user: { isGM: true }, settings: { get() { return true; } } },
   foundry: { utils: { getProperty() {}, isNewerVersion() { return true; } } },
   canvas: { scene: { grid: { distance: 5 } },
@@ -45,6 +57,13 @@ async function run() {
   assert.equal(calls[0].waypoint.forced, true);
   assert.equal(calls[0].options.constrainOptions.ignoreWalls, false);
   assert.equal(calls[0].options.constrainOptions.ignoreTokens, false);
+
+  // Foundry may resolve the movement boolean while visual/document coordinates
+  // are still catching up. This must not produce a false failure toast.
+  const animated = makeToken();
+  animated.document.move = async () => true;
+  assert.equal(await context.movePushTarget(animated, source, 10), true);
+  assert.equal(animated.document.x, 100);
 
   // A blocked move is not reported as successful.
   calls = [];
@@ -84,15 +103,42 @@ async function run() {
   assert.equal(received[1].x, 250);
   assert.equal(received[2].ignoreWalls, false);
   assert.equal(received[2].ignoreTokens, false);
+  assert.equal(tokenUpdateListeners.size, 0);
 
-  // Silent undefined from Midi was previously treated as successful.
+  // Midi's socket can return undefined while the target moves shortly after.
+  // Observe the actual updateToken event, not the missing socket return value.
+  const remotelyMoved = makeToken();
+  context.MidiQOL.moveToken = async () => {
+    setTimeout(() => {
+      remotelyMoved.document.x = 200;
+      for (const callback of tokenUpdateListeners) {
+        callback(remotelyMoved.document, { x: 200 });
+      }
+    }, 25);
+    return undefined;
+  };
+  assert.equal(await context.movePushTarget(remotelyMoved, source, 10), true);
+  assert.equal(tokenUpdateListeners.size, 0);
+
+  // Other tokens changing position cannot confirm this target's Push.
+  context.MidiQOL.moveToken = async () => {
+    for (const callback of tokenUpdateListeners) {
+      callback({ uuid: "Scene.test.Token.other", x: 250, y: 0 }, { x: 250 });
+    }
+    return undefined;
+  };
+  assert.equal(await context.movePushTarget(makeToken(), source, 10), false);
+  assert.equal(tokenUpdateListeners.size, 0);
+
+  // No token movement and no success from Midi must remain a genuine failure.
   context.MidiQOL.moveToken = async () => undefined;
   assert.equal(await context.movePushTarget(makeToken(), source, 10), false);
   context.MidiQOL.moveToken = async () => false;
   assert.equal(await context.movePushTarget(makeToken(), source, 10), false);
   assert.equal(await context.movePushTarget(makeToken(), null, 10), false);
+  assert.equal(tokenUpdateListeners.size, 0);
 
-  console.log("Push mastery movement: 8 targeted cases passed.");
+  console.log("Push mastery movement: 11 targeted cases passed.");
 }
 
 run().catch(error => { console.error(error); process.exitCode = 1; });

@@ -5,7 +5,7 @@ globalThis.QKA = globalThis.QKA ?? {};
 
 QKWM.ID = "kernels-weapon-mastery";
 QKWM.LEGACY_ID = "weapon-mastery-free";
-QKWM.VERSION = "2.2.3-dev.1";
+QKWM.VERSION = "2.2.3-dev.2";
 QKWM.SOCKET = `module.${QKWM.ID}`;
 QKWM.ICON = "modules/kernels-weapon-mastery/assets/qk-fantasy-round.webp";
 QKWM.MASTERIES = new Set(["cleave", "graze", "nick", "push", "sap", "slow", "topple", "vex"]);
@@ -818,6 +818,9 @@ async function movePushTarget(target, source, feet) {
   if (!doc?.uuid || !destination) return false;
 
   const options = { animate: true, ignoreWalls: false, ignoreTokens: false };
+  const before = { x: Number(doc.x), y: Number(doc.y) };
+  const positionChanged = () => Math.hypot(Number(doc.x) - before.x, Number(doc.y) - before.y) > 0.5;
+
   if (isGM() && typeof doc.move === "function") {
     const gridSize = Number(canvas.grid?.size ?? canvas.dimensions?.size ?? 100) || 100;
     // Snap the token's TOP-LEFT position, not its centre; centering on an
@@ -829,8 +832,7 @@ async function movePushTarget(target, source, feet) {
     const snapped = canvas.grid?.getSnappedPoint?.(topLeft, {
       mode: CONST.GRID_SNAPPING_MODES.TOP_LEFT_VERTEX
     }) ?? topLeft;
-    const before = { x: Number(doc.x), y: Number(doc.y) };
-    await doc.move({
+    const completed = await doc.move({
       x: snapped.x,
       y: snapped.y,
       action: CONFIG.Token.movement.defaultAction,
@@ -840,13 +842,34 @@ async function movePushTarget(target, source, feet) {
       constrainOptions: { ignoreWalls: false, ignoreTokens: false, ignoreCost: true },
       autoRotate: false
     });
-    // A constrained or interrupted move can return false. Report only actual
-    // movement, including a valid shorter move stopped by a wall.
-    return Math.hypot(Number(doc.x) - before.x, Number(doc.y) - before.y) > 0.5;
+    // Foundry v14 returns a boolean for completed movement. During animation,
+    // document coordinates can lag behind that result. Preserve partial moves.
+    return completed === true || positionChanged();
   }
 
   if (typeof globalThis.MidiQOL?.moveToken !== "function") return false;
-  return (await MidiQOL.moveToken(doc.uuid, destination, options)) === true;
+
+  // Midi's socket-routed GM movement may complete without returning the native
+  // boolean to the attacking player. Observe the actual TokenDocument update
+  // rather than claiming failure while its movement animation is playing.
+  let confirmMovement;
+  const movementObserved = new Promise(resolve => { confirmMovement = resolve; });
+  const hookId = Hooks.on("updateToken", (updated, change) => {
+    if (updated?.uuid !== doc.uuid) return;
+    const x = Number(change?.x ?? updated.x);
+    const y = Number(change?.y ?? updated.y);
+    if (Math.hypot(x - before.x, y - before.y) > 0.5) confirmMovement(true);
+  });
+  let timer;
+  try {
+    const result = await MidiQOL.moveToken(doc.uuid, destination, options);
+    if (result === true || positionChanged()) return true;
+    const settle = new Promise(resolve => { timer = setTimeout(() => resolve(false), 1500); });
+    return await Promise.race([movementObserved, settle]);
+  } finally {
+    if (timer) clearTimeout(timer);
+    Hooks.off("updateToken", hookId);
+  }
 }
 
 function distanceFeet(a, b) {
