@@ -1,11 +1,11 @@
 {
   "id": "kernels-weapon-mastery",
   "title": "Kernel's Weapon Mastery",
-  "description": "Adds the 2024 D&D 5e Weapon Mastery effects to combat in Foundry VTT with Midi-QOL. GMs can optionally grant weapon mastery to NPCs.",
-  "version": "2.2.3-dev.4",
+  "description": "Standalone QuestKernel native 2024 D&D 5e Weapon Mastery for Foundry VTT. All eight masteries, optional NPC support, no external combat engine.",
+  "version": "3.0.0-dev.1",
   "compatibility": {
-    "minimum": "14.367",
-    "verified": "14.368"
+    "minimum": "14.369",
+    "verified": "14.369"
   },
   "authors": [
     {
@@ -14,10 +14,8 @@
     }
   ],
   "url": "https://github.com/questkernel/kernels-weapon-mastery",
-  "manifest": "https://github.com/questkernel/kernels-weapon-mastery/releases/latest/download/module.json",
-  "download": "https://github.com/questkernel/kernels-weapon-mastery/releases/download/v2.2.2/kernels-weapon-mastery-v2.2.2.zip",
   "bugs": "https://github.com/questkernel/kernels-weapon-mastery/issues",
-  "changelog": "https://github.com/questkernel/kernels-weapon-mastery/blob/main/CHANGELOG.md",
+  "changelog": "https://github.com/questkernel/kernels-weapon-mastery/blob/feature/questkernel-native-core/CHANGELOG.md",
   "media": [
     {
       "type": "setup",
@@ -31,23 +29,14 @@
         "id": "dnd5e",
         "type": "system",
         "compatibility": {
-          "minimum": "5.3.3",
-          "verified": "6.0.3"
-        }
-      }
-    ],
-    "requires": [
-      {
-        "id": "midi-qol",
-        "type": "module",
-        "compatibility": {
-          "minimum": "14.0.12"
+          "minimum": "6.0.0",
+          "verified": "6.0.6"
         }
       }
     ]
   },
   "esmodules": [
-    "scripts/qkwm-midi.js"
+    "scripts/qkwm-core.js"
   ],
   "styles": [
     "styles/qkwm.css"

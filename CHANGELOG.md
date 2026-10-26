@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.0.0-dev.1 — QuestKernel Native Weapon Mastery Core
+
+- Created `feature/questkernel-native-core` from development history without altering `main` or `dev`.
+- Replaced the previous integration layer with a self-contained D&D5e 6 combat engine.
+- Removed the external combat module requirement, executable integration script and its legacy regression suite.
+- Eight native handlers: Cleave, Graze, Nick, Push, Sap, Slow, Topple and Vex.
+- Uses native D&D5e attack/damage rolls and saves, native Foundry Active Effects, v14 TokenDocument.move for collision-aware forced Push, and authenticated QuestKernel socket messages for off-owner actors.
+- Preserved player mastery selection, optional NPC mastery, anonymous monster labels and GM control of effects.
+- Added native unit-level regression checks. **Not yet validated in live Foundry combat or promoted to production.**
+
 ## 2.2.3-dev.4 — Diagnose unsuccessful Push without changing movement
 
 - Replace the ambiguous Push failure toast with a distinct branch identifier: missing attacker/target, invalid direction, Foundry rejecting movement, or Midi not confirming the remote GM movement.

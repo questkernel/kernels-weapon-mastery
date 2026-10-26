@@ -1,0 +1,512 @@
+/* Kernel's Weapon Mastery — native Foundry v14 / D&D5e 6.
+ * No external combat automation library. */
+const QKWM = globalThis.KernelsWeaponMastery = globalThis.KernelsWeaponMastery ?? {};
+QKWM.ID = "kernels-weapon-mastery";
+QKWM.VERSION = "3.0.0-dev.1";
+QKWM.SOCKET = "module.kernels-weapon-mastery";
+QKWM.MASTERIES = new Set(["cleave", "graze", "nick", "push", "sap", "slow", "topple", "vex"]);
+QKWM.PHB_WEAPON_MASTERIES = Object.freeze({
+  club:"slow", dagger:"nick", greatclub:"push", handaxe:"vex", javelin:"slow",
+  lighthammer:"nick", mace:"sap", quarterstaff:"topple", sickle:"nick", spear:"sap",
+  lightcrossbow:"slow", dart:"vex", shortbow:"vex", sling:"slow",
+  battleaxe:"topple", flail:"sap", glaive:"graze", greataxe:"cleave",
+  greatsword:"graze", halberd:"cleave", lance:"topple", longsword:"sap",
+  maul:"topple", morningstar:"sap", pike:"push", rapier:"vex",
+  scimitar:"nick", shortsword:"vex", trident:"topple", warpick:"sap",
+  warhammer:"push", whip:"slow", blowgun:"vex", handcrossbow:"vex",
+  heavycrossbow:"push", longbow:"slow", net:"slow"
+});
+const pending = new WeakMap();
+const pendingAttacks = new Set();
+const processed = new Set();
+const guarded = new Set();
+
+function setting(name, fallback) {
+  try { return game.settings.get(QKWM.ID, name); } catch { return fallback; }
+}
+function debug(...args) { if (setting("debug", false)) console.debug("QKWM |", ...args); }
+function warn(message) { console.warn("QKWM |", message); ui.notifications?.warn?.(message); }
+function prop(value, key) { return foundry.utils.getProperty(value, key); }
+function safe(value) { return foundry.utils.escapeHTML(String(value ?? "")); }
+function hasProperty(item, key) {
+  const props = item?.system?.properties;
+  return !!(props?.has?.(key) || (Array.isArray(props) && props.includes(key)) || props?.[key]);
+}
+function norm(value) { return String(value?.value ?? value ?? "").toLowerCase().replace(/[^a-z0-9]/g, ""); }
+function weaponKeys(item) {
+  const found = new Set();
+  for (const raw of [item?.system?.type?.baseItem, item?.system?.identifier, item?.name]) {
+    const key = norm(raw);
+    if (key) found.add(key);
+    for (const w of Object.keys(QKWM.PHB_WEAPON_MASTERIES)) {
+      if (key === w || (key.startsWith(w) && /^([ +\-0-9]|$)/.test(String(raw ?? "").toLowerCase().slice(w.length)))) found.add(w);
+    }
+  }
+  return found;
+}
+function selections(actor) {
+  const raw = actor?.system?.traits?.weaponProf?.mastery?.value;
+  const entries = raw instanceof Set ? [...raw] : Array.isArray(raw) ? raw : typeof raw === "string" ? [raw] : Object.entries(raw ?? {}).filter(([,v]) => v).map(([k]) => k);
+  return new Set(entries.map(v => norm(String(v).split(":").pop())).filter(Boolean));
+}
+function masteryFor(item, rolls) {
+  const requested = norm(rolls?.[0]?.options?.mastery || item?.system?.mastery);
+  if (QKWM.MASTERIES.has(requested)) return requested;
+  for (const key of weaponKeys(item)) {
+    if (QKWM.PHB_WEAPON_MASTERIES[key]) return QKWM.PHB_WEAPON_MASTERIES[key];
+  }
+  return "";
+}
+function allowed(actor, item, mastery) {
+  if (!actor || item?.type !== "weapon" || !QKWM.MASTERIES.has(mastery)) return false;
+  if (actor.type === "npc" && setting("npcWeaponMastery", false)) return true;
+  const selected = selections(actor);
+  return [...weaponKeys(item)].some(key => selected.has(key));
+}
+function findToken(actor) {
+  return canvas.tokens?.controlled?.find?.(t => t.actor?.uuid === actor.uuid)
+    ?? actor.getActiveTokens?.(false, false)?.find?.(t => t.actor?.uuid === actor.uuid)
+    ?? canvas.tokens?.placeables?.find?.(t => t.actor?.uuid === actor.uuid);
+}
+function tokenByUuid(uuid) {
+  return canvas.tokens?.placeables?.find?.(t => t.document?.uuid === uuid) ?? null;
+}
+function unitFeet() { return Number(canvas.scene?.grid?.distance ?? 5) || 5; }
+function gridSize() { return Number(canvas.grid?.size ?? 100) || 100; }
+function center(token) {
+  const doc=token?.document??token;
+  return token?.center ?? {
+    x:Number(doc?.x??0)+Number(doc?.width??1)*gridSize()/2,
+    y:Number(doc?.y??0)+Number(doc?.height??1)*gridSize()/2
+  };
+}
+function dist(a,b) {
+  const p=center(a), q=center(b), units=unitFeet();
+  return Math.max(Math.abs(p.x-q.x),Math.abs(p.y-q.y)) / gridSize() * units;
+}
+function reach(item) { return hasProperty(item,"rch") ? 10 : 5; }
+function isDead(token) {
+  return !token?.actor || token.combatant?.defeated ||
+    token.actor.statuses?.has?.("dead") || token.actor.statuses?.has?.("defeated");
+}
+function label(token) {
+  return setting("hideNpcInfoFromPlayers",true) && !game.user?.isGM && !token?.actor?.hasPlayerOwner
+    ? "creature" : token?.document?.name ?? token?.name ?? "creature";
+}
+function detailCard(actor, mastery, message) {
+  if (setting("publicCardMode","brief")==="off") return;
+  return ChatMessage.create({
+    speaker: ChatMessage.getSpeaker({actor}),
+    content: `<p class="qkwm-card"><strong>Weapon Mastery: ${safe(mastery[0].toUpperCase()+mastery.slice(1))}</strong> — ${safe(message)}</p>`
+  });
+}
+function turnKey(actor) {
+  const combat=game.combat;
+  return combat?.started ? `${combat.id}:${combat.round}:${combat.turn}:${actor.uuid}`
+    : `free:${actor.uuid}:${Math.floor(Number(game.time?.worldTime ?? 0)/6)}`;
+}
+function once(actor,mastery) {
+  const key=`${turnKey(actor)}:${mastery}`;
+  if(guarded.has(key)) return false;
+  guarded.add(key);
+  if(guarded.size>600) guarded.clear();
+  return true;
+}
+function attackContext(activity) {
+  const actor=activity?.actor ?? activity?.item?.parent;
+  const item=activity?.item;
+  if (!actor || !item || item.type!=="weapon") return null;
+  return {actor,item,activity,token:findToken(actor),targets:[...(game.user?.targets ?? [])]};
+}
+function success(roll, target) {
+  if (roll?.isSuccess===true) return true;
+  if (roll?.isSuccess===false) return false;
+  const ac=Number(target?.actor?.system?.attributes?.ac?.value ?? NaN);
+  return Number.isFinite(ac) && Number(roll?.total ?? -999) >= ac;
+}
+function chosenAbility(ctx,roll) {
+  const ability=roll?.options?.ability;
+  if (ability && ctx.actor.system?.abilities?.[ability]) return ability;
+  const dex=Number(ctx.actor.system?.abilities?.dex?.mod ?? 0);
+  const str=Number(ctx.actor.system?.abilities?.str?.mod ?? 0);
+  return hasProperty(ctx.item,"fin") && dex>str ? "dex" : "str";
+}
+function mod(ctx,roll) { return Number(ctx.actor?.system?.abilities?.[chosenAbility(ctx,roll)]?.mod ?? 0)||0; }
+function typeOf(item) {
+  return item?.system?.damage?.base?.types?.[0] ?? "slashing";
+}
+async function confirm(title,description) {
+  return foundry.applications.api.DialogV2.confirm({
+    window:{title},
+    content:`<p>${safe(description)}</p>`,
+    yes:{label:"Use Mastery"},no:{label:"Cancel"}
+  });
+}
+async function choose(title, options) {
+  if (!options.length) return null;
+  const body=`<p>Select a target or weapon:</p><select name="qkwm-choice">${options.map((o,i)=>`<option value="${i}">${safe(o.label)}</option>`).join("")}</select>`;
+  return foundry.applications.api.DialogV2.wait({
+    window:{title},content:body,
+    buttons:[
+      {action:"select",label:"Select",default:true,callback:(_e,_b,dialog)=>{
+        const index=Number(dialog.element?.querySelector('[name="qkwm-choice"]')?.value ?? 0);
+        return options[index]?.value ?? null;
+      }},
+      {action:"cancel",label:"Cancel",callback:()=>null}
+    ],close:()=>null
+  });
+}
+
+function effectRecord(source, kind, data={}) {
+  const start=ActiveEffect.implementation?.getEffectStart?.() ?? {
+    time:Number(game.time?.worldTime??0),round:game.combat?.round??null,turn:game.combat?.turn??null
+  };
+  const changes=kind==="slow" ? ["walk","fly","swim","climb","burrow"].map(speed=>({
+    key:`system.attributes.movement.speeds.${speed}`,
+    type:"add",value:-10,priority:20,phase:"initial"
+  })) : [];
+  return {
+    name:`Weapon Mastery: ${kind[0].toUpperCase()+kind.slice(1)}`,
+    img:source?.img??"icons/skills/melee/strike-sword-blue.webp",
+    type:"base",origin:source?.uuid,disabled:false,
+    start,duration:{value:1,units:"rounds",expiry:kind==="slow"?"sourceStart":kind==="vex"?"sourceEnd":"turnStart",expired:false},
+    system:{changes,magical:false,origin:{item:source?.uuid,actor:source?.parent?.uuid}},
+    description:`<p>${safe(data.description??kind)}</p>`,
+    flags:{[QKWM.ID]:{kind,...data}}
+  };
+}
+function findEffect(actor,kind,targetUuid=null) {
+  return [...(actor?.effects??[])].find(e=>!e.disabled && e.getFlag?.(QKWM.ID,"kind")===kind &&
+    (!targetUuid || e.getFlag?.(QKWM.ID,"targetUuid")===targetUuid));
+}
+async function status(actor,status) {
+  if (typeof actor.toggleStatusEffect==="function")
+    return actor.toggleStatusEffect(status,{active:true});
+  return false;
+}
+function sizeAllowed(a,b) {
+  const sizes=["tiny","sm","med","lg","huge","grg"];
+  const x=sizes.indexOf(a?.system?.traits?.size??"med");
+  const y=sizes.indexOf(b?.system?.traits?.size??"med");
+  return x>=0 && y>=0 && y<=x+1;
+}
+function hasObstacle(token,centerTarget) {
+  return !!token?.checkCollision?.(centerTarget,{type:"move",mode:"any"});
+}
+async function pushToken(source,target,feet) {
+  if (!source || !target) return false;
+  const from=center(source), to=center(target);
+  const dx=to.x-from.x,dy=to.y-from.y;
+  // Square-grid push uses dominant-axis distance, including diagonals.
+  const length=Math.max(Math.abs(dx),Math.abs(dy));
+  if(length<1) return false;
+  const steps=Math.max(1,Math.ceil(feet/unitFeet()));
+  const distancePx=unitFeet() ? gridSize() : 100;
+  let position={x:target.document.x,y:target.document.y};
+  let moved=false;
+  for(let i=1;i<=steps;i++) {
+    const step=distancePx*i;
+    const desired={x:to.x+dx/length*step,y:to.y+dy/length*step};
+    if(hasObstacle(target,desired)) break;
+    const pos={x:target.document.x+dx/length*step,y:target.document.y+dy/length*step};
+    if (pos.x<0||pos.y<0 || pos.x>=canvas.dimensions.width || pos.y>=canvas.dimensions.height) break;
+    const overlap=[...(canvas.tokens?.placeables??[])].some(other=>other.id!==target.id &&
+      Math.hypot(center(other).x-desired.x,center(other).y-desired.y)<gridSize()*0.7);
+    if(overlap) break;
+    position=pos;
+    moved=true;
+  }
+  if (!moved) return false;
+  const doc=target.document;
+  const before={x:Number(doc._source?.x??doc.x),y:Number(doc._source?.y??doc.y)};
+  const snapped=canvas.grid?.getSnappedPoint?.(position,{
+    mode:CONST.GRID_SNAPPING_MODES?.TOP_LEFT_VERTEX
+  })??position;
+  if(typeof doc.move==="function") {
+    const completed=await doc.move({
+      x:snapped.x,y:snapped.y,
+      action:CONFIG.Token?.movement?.defaultAction,
+      forced:true,snapped:true
+    },{
+      constrainOptions:{ignoreWalls:false,ignoreTokens:false,ignoreCost:true},
+      autoRotate:false
+    });
+    return completed===true || Math.hypot(
+      Number(doc._source?.x??doc.x)-before.x,
+      Number(doc._source?.y??doc.y)-before.y
+    )>0.5;
+  }
+  await doc.update(snapped);
+  return Math.hypot(Number(doc.x)-before.x,Number(doc.y)-before.y)>0.1;
+}
+async function doGMOperation(data) {
+  if(!game.user?.isGM) return false;
+  const source=await fromUuid(data.actorUuid);
+  const item=await fromUuid(data.itemUuid);
+  const target=tokenByUuid(data.targetUuid);
+  if(!source || !item || item.parent?.uuid!==source.uuid || !target?.actor) return false;
+  const sender=game.users?.get?.(data.userId);
+  const required=CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER;
+  if(!sender?.active || (!sender.isGM&&!source.testUserPermission(sender,required))) return false;
+  const mastery=String(data.mastery??"");
+  if(!allowed(source,item,mastery) || !["graze","push","sap","slow","topple","vex"].includes(mastery)) return false;
+  // Never let a client request an arbitrary mastery not available on the weapon.
+  const alternate=[...(item.system?.masteryOptions??[])].map(option=>norm(option?.value??option));
+  if(masteryFor(item)!==mastery && !alternate.includes(mastery)) return false;
+  const dedupe=String(data.id??"");
+  if(!dedupe || processed.has(dedupe)) return false;
+  processed.add(dedupe);
+  if(processed.size>2000) processed.clear();
+  if(mastery==="graze") {
+    const ability=String(data.ability??"str");
+    if(!["str","dex"].includes(ability)) return false;
+    const amount=Math.max(0,Number(source.system.abilities?.[ability]?.mod??0));
+    if(amount && typeof target.actor.applyDamage==="function")
+      await target.actor.applyDamage([{value:amount,type:typeOf(item)}]);
+    return true;
+  }
+  if(mastery==="push") {
+    if(!sizeAllowed(source,target.actor)||!setting("autoMovePush",true)) return false;
+    const sourceToken=tokenByUuid(data.sourceTokenUuid);
+    if(!sourceToken || sourceToken.actor?.uuid!==source.uuid) return false;
+    if(dist(sourceToken,target)>reach(item)+0.1) return false;
+    return pushToken(sourceToken,target,10);
+  }
+  if(mastery==="topple") {
+    const ability=["str","dex"].includes(data.ability)?data.ability:"str";
+    const dc=8+Number(source.system.attributes?.prof??2)+Number(source.system.abilities?.[ability]?.mod??0);
+    const rolls=await target.actor.rollSavingThrow({
+      ability:"con",target:dc,hookNames:["qkwmNativeTopple"]
+    },{},{
+      data:{flavor:`Topple: Constitution save DC ${dc}`,speaker:ChatMessage.getSpeaker({actor:target.actor})}
+    });
+    if(!rolls?.length) return false;
+    const failed=rolls[0].isSuccess===false || Number(rolls[0].total)<dc;
+    if(failed && setting("autoApplyConditions",true)) await status(target.actor,"prone");
+    return failed;
+  }
+  if(mastery==="sap" || mastery==="slow" || mastery==="vex") {
+    if(!setting("autoApplyConditions",true)) return false;
+    const affected=mastery==="vex"?source:target.actor;
+    const previous=findEffect(affected,mastery,mastery==="vex"?target.document.uuid:null);
+    if(previous) await previous.delete();
+    await affected.createEmbeddedDocuments("ActiveEffect",[effectRecord(item,mastery,{
+      targetUuid:mastery==="vex"?target.document.uuid:undefined,
+      sourceUuid:source.uuid,
+      description:mastery==="sap"?"Disadvantage on the next attack before your next turn.":mastery==="slow"?"Speed -10 feet until this effect expires.":"Your next attack against this creature has advantage."
+    })]);
+    return true;
+  }
+  return false;
+}
+async function requestOperation(ctx,mastery,target,extra={}) {
+  const data={
+    id:foundry.utils.randomID(),userId:game.user.id,mastery,
+    actorUuid:ctx.actor.uuid,itemUuid:ctx.item.uuid,
+    sourceTokenUuid:ctx.token?.document?.uuid,targetUuid:target?.document?.uuid,...extra
+  };
+  if(game.user?.isGM) return doGMOperation(data);
+  if(!game.users?.some?.(u=>u.active&&u.isGM)) {
+    warn("A connected GM is required to change another creature's effects, HP or location.");
+    return false;
+  }
+  game.socket.emit(QKWM.SOCKET,data);
+  return true;
+}
+function extraDamageWeapon(item,abilityPenalty) {
+  const data=item.toObject();
+  delete data._id;
+  const current=String(data.system?.damage?.base?.bonus??"").trim();
+  const penalty=Math.max(0,abilityPenalty);
+  if(penalty) data.system.damage.base.bonus=current?`(${current}) - ${penalty}`:`-${penalty}`;
+  data.flags??={};
+  data.flags[QKWM.ID]={extraAttack:true};
+  return new CONFIG.Item.documentClass(data,{parent:item.parent});
+}
+async function rollExtra(ctx,weapon,token,roll,{noAbilityDamage=true}={}) {
+  const actorId=ctx.actor.uuid;
+  if(pendingAttacks.has(actorId)) return false;
+  const prev=[...(game.user?.targets??[])];
+  pendingAttacks.add(actorId);
+  try {
+    const offhandBonus=noAbilityDamage && ![...(ctx.actor.items??[])].some(i=>i.type==="feat"&&norm(i.system?.identifier)==="twoweaponfighting")
+      ?Math.max(0,Number(ctx.actor.system.abilities?.[chosenAbility({...ctx,item:weapon},roll)]?.mod??0)):0;
+    const temp=extraDamageWeapon(weapon,offhandBonus);
+    const activity=[...(temp.system?.activities?.values?.()??[])]
+      .find(a=>a.type==="attack"&&typeof a.rollAttack==="function");
+    if(!activity){warn("The second weapon has no native Attack activity.");return false;}
+    await token.setTarget(true,{releaseOthers:true,user:game.user});
+    const dice=await activity.rollAttack({}, {configure:false});
+    if(dice?.length && success(dice[0],token)) await activity.rollDamage({}, {configure:false});
+    return !!dice?.length;
+  }finally{
+    for(const t of [...(game.user?.targets??[])]) await t.setTarget(false,{releaseOthers:false,user:game.user});
+    for(const t of prev) await t.setTarget(true,{releaseOthers:false,user:game.user});
+    pendingAttacks.delete(actorId);
+  }
+}
+function otherCleaveTargets(ctx,first) {
+  if(!ctx.token||!first) return [];
+  return [...(canvas.tokens?.placeables??[])].filter(t=>
+    t.id!==ctx.token.id&&t.id!==first.id&&!isDead(t) &&
+    (!t.document.hidden||game.user.isGM) &&
+    dist(first,t)<=5.1 && dist(ctx.token,t)<=reach(ctx.item)+0.1);
+}
+function light(item) { return item?.type==="weapon"&&hasProperty(item,"lgt")&&Number(item.system?.quantity??1)>0; }
+function nickOffhands(ctx) {
+  if(!light(ctx.item))return [];
+  return [...(ctx.actor.items??[])].filter(item=>
+    item.id!==ctx.item.id&&item.system?.equipped&&light(item) &&
+    [...(item.system?.activities?.values?.()??[])].some(a=>a.type==="attack"));
+}
+
+function onNativePreAttack(config) {
+  const ctx=attackContext(config?.subject);
+  if(!ctx || pendingAttacks.has(ctx.actor.uuid)) return;
+  pending.set(ctx.activity,ctx);
+  const sap=findEffect(ctx.actor,"sap");
+  if(sap) {
+    config.disadvantage=true;
+    if(config.rolls?.[0]) {
+      config.rolls[0].options??={};
+      config.rolls[0].options.disadvantage=true;
+    }
+  }
+  const target=ctx.targets.length===1?ctx.targets[0]:null;
+  const vex=target?findEffect(ctx.actor,"vex",target.document.uuid):null;
+  if(vex) {
+    config.advantage=true;
+    if(config.rolls?.[0]) {
+      config.rolls[0].options??={};
+      config.rolls[0].options.advantage=true;
+    }
+  }
+}
+async function onNativeAttack(rolls,data) {
+  const activity=data?.subject;
+  const ctx=pending.get(activity)??attackContext(activity);
+  pending.delete(activity);
+  if(!ctx || !rolls?.length || pendingAttacks.has(ctx.actor.uuid))return;
+  if(!ctx.actor.isOwner&&!game.user.isGM)return;
+
+  // Sap is spent on the next attack, regardless of hit/miss.
+  const sap=findEffect(ctx.actor,"sap");
+  if(sap&&ctx.actor.isOwner)await sap.delete();
+  const selectedTarget=ctx.targets.length===1?ctx.targets[0]:null;
+  const vex=selectedTarget?findEffect(ctx.actor,"vex",selectedTarget.document.uuid):null;
+  if(vex&&ctx.actor.isOwner)await vex.delete();
+  const roll=rolls[0], mastery=masteryFor(ctx.item,roll);
+  const isHit=!!selectedTarget&&success(roll,selectedTarget);
+  const eligible=allowed(ctx.actor,ctx.item,mastery);
+  if(!eligible&&mastery&&setting("blockedMasteryWarning",true)) {
+    debug("Mastery not selected",ctx.actor.name,ctx.item.name,mastery);
+  }
+  // Light attacks with a different mastered Nick weapon also qualify.
+  const offhands=nickOffhands(ctx);
+  const nickOptions=offhands.filter(i=>masteryFor(i)==="nick"&&allowed(ctx.actor,i,"nick"));
+  const nickEligible=(mastery==="nick"&&eligible&&offhands.length) || nickOptions.length>0;
+  if(nickEligible&&!pendingAttacks.has(ctx.actor.uuid)) {
+    const weapons=mastery==="nick"&&eligible?offhands:nickOptions;
+    if(weapons.length&&game.combat?.combatant?.actor?.uuid===ctx.actor.uuid&&!guarded.has(`${turnKey(ctx.actor)}:nick`)) {
+      const choice=await choose("Nick: Light Extra Attack",weapons.map(i=>({label:i.name,value:i.id})));
+      const other=weapons.find(i=>i.id===choice);
+      if(other&&once(ctx.actor,"nick")) {
+        const enemy=selectedTarget??[...(game.user.targets??[])][0];
+        if(enemy) {
+          await detailCard(ctx.actor,"nick","Make one extra Light-weapon attack as part of your Attack action.");
+          await rollExtra(ctx,other,enemy,roll);
+        }else warn("Select a target to use the Nick extra attack.");
+      }
+    }
+  }
+  if(!eligible) return;
+  if(!selectedTarget && setting("showNoTargetWarning",true)) {
+    ui.notifications?.warn?.("Select one creature before rolling a weapon attack to resolve mastery effects.");
+    return;
+  }
+  if(!selectedTarget)return;
+  if(mastery==="graze"&&!isHit) {
+    const amount=Math.max(0,mod(ctx,roll));
+    if(amount>0) {
+      const applied=await requestOperation(ctx,"graze",selectedTarget,{ability:chosenAbility(ctx,roll)});
+      await detailCard(ctx.actor,"graze",applied
+        ?`Miss: ${amount} ${typeOf(ctx.item)} damage resolved for ${label(selectedTarget)}.`
+        :`Graze damage ${amount} ${typeOf(ctx.item)} must be applied manually.`);
+    }
+    return;
+  }
+  if(!isHit)return;
+  if(mastery==="cleave") {
+    const candidates=otherCleaveTargets(ctx,selectedTarget);
+    if(!candidates.length || guarded.has(`${turnKey(ctx.actor)}:cleave`))return;
+    const chosen=await choose("Cleave: Second Creature",candidates.map(t=>({label:label(t),value:t.document.uuid})));
+    const target=candidates.find(t=>t.document.uuid===chosen);
+    if(target && once(ctx.actor,"cleave")) {
+      await detailCard(ctx,"cleave",`Swing at a second creature within 5 ft of ${label(selectedTarget)}.`);
+      await rollExtra(ctx,ctx.item,target,roll);
+    }
+  }else if(mastery==="push") {
+    if(!sizeAllowed(ctx.actor,selectedTarget.actor))return;
+    const yes=await confirm("Push Mastery",`Push ${label(selectedTarget)} up to 10 feet away?`);
+    if(yes) {
+      const moved=setting("autoMovePush",true) ? await requestOperation(ctx,"push",selectedTarget):false;
+      await detailCard(ctx.actor,"push",moved
+        ?`Push requested: up to 10 feet away, subject to collision checks.`
+        :`Push not confirmed. GM may move ${label(selectedTarget)} up to 10 feet manually.`);
+    }
+  }else if(mastery==="sap"||mastery==="slow"||mastery==="vex") {
+    const requested=await requestOperation(ctx,mastery,selectedTarget);
+    const desc={sap:"Next attack at disadvantage.",slow:"All speeds -10 feet.",vex:"Next attack against this creature at advantage."};
+    await detailCard(ctx.actor,mastery,requested ? `${desc[mastery]} Effect requested.`
+      : `${desc[mastery]} Apply manually (automatic effect unavailable).`);
+  }else if(mastery==="topple") {
+    await requestOperation(ctx,"topple",selectedTarget,{ability:chosenAbility(ctx,roll)});
+    await detailCard(ctx.actor,"topple",`${label(selectedTarget)} must make a Constitution save or fall prone.`);
+  }
+}
+function registerSettings() {
+  const world=(name,type,defaultValue,hint,choices)=>game.settings.register(QKWM.ID,name,{
+    name:`QKWM | ${name.replace(/([A-Z])/g," $1")}`,
+    hint,scope:"world",config:true,type,default:defaultValue,...(choices?{choices}:{})
+  });
+  world("npcWeaponMastery",Boolean,false,"Grant appropriate weapon mastery effects to NPCs automatically.");
+  world("hideNpcInfoFromPlayers",Boolean,true,"Use anonymous creature labels in player-facing mastery messages.");
+  world("gmDetailWhispers",Boolean,true,"Reserved for additional GM-only combat notes.");
+  world("publicCardMode",String,"brief","Show short mastery results.",{brief:"Brief cards",off:"Off"});
+  world("autoApplyConditions",Boolean,true,"Apply Sap, Slow, Topple and Vex through native D&D5e Active Effects.");
+  world("autoMovePush",Boolean,true,"Try native token movement for Push. Blocked movement is not forced.");
+  world("debug",Boolean,false,"Log detailed mastery decisions to console.");
+  game.settings.register(QKWM.ID,"blockedMasteryWarning",{
+    name:"QKWM | Mastery selection warnings",scope:"client",config:true,type:Boolean,default:true
+  });
+  game.settings.register(QKWM.ID,"showNoTargetWarning",{
+    name:"QKWM | Warn when attack has no target",scope:"client",config:true,type:Boolean,default:true
+  });
+}
+QKWM.getMastery = masteryFor;
+QKWM.masteryAccess = (actor,item,mastery) => ({
+  ok:allowed(actor,item,mastery),choices:selections(actor),itemKeys:weaponKeys(item)
+});
+QKWM.hasWeaponMastery = actor => actor?.type==="npc" && setting("npcWeaponMastery",false)||selections(actor).size>0;
+QKWM.native = Object.freeze({
+  dist,otherCleaveTargets,nickOffhands,success,weaponKeys,masteryFor,allowed,rollExtra
+});
+globalThis.QKA = globalThis.QKA ?? {};
+globalThis.QKA.weaponMastery = QKWM;
+Hooks.once("init",registerSettings);
+Hooks.once("ready",()=>{
+  if(game.system?.id!=="dnd5e" || !foundry.utils.isNewerVersion(game.system?.version??"0","5.9.9")) {
+    ui.notifications.error("Kernel's Weapon Mastery Core requires D&D 5e 6.");
+    return;
+  }
+  game.socket.on(QKWM.SOCKET,data=>{
+    const primaryGM=game.users?.find?.(u=>u.active&&u.isGM);
+    if(!game.user?.isGM || primaryGM?.id!==game.user.id) return;
+    void doGMOperation(data).catch(error=>console.error("QKWM | GM action",error));
+  });
+  console.info(`Kernel's Weapon Mastery ${QKWM.VERSION}: native D&D5e combat ready.`);
+});
+Hooks.on("dnd5e.preRollAttack",onNativePreAttack);
+Hooks.on("dnd5e.rollAttack",(rolls,data)=>{
+  void onNativeAttack(rolls,data).catch(err=>console.error("QKWM | Native attack",err));
+});
