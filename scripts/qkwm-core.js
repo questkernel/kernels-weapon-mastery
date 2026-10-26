@@ -2,7 +2,7 @@
  * No external combat automation library. */
 const QKWM = globalThis.KernelsWeaponMastery = globalThis.KernelsWeaponMastery ?? {};
 QKWM.ID = "kernels-weapon-mastery";
-QKWM.VERSION = "3.0.0-dev.2";
+QKWM.VERSION = "3.0.0-dev.3";
 QKWM.SOCKET = "module.kernels-weapon-mastery";
 QKWM.MASTERIES = new Set(["cleave", "graze", "nick", "push", "sap", "slow", "topple", "vex"]);
 QKWM.PHB_WEAPON_MASTERIES = Object.freeze({
@@ -336,6 +336,72 @@ async function rollExtra(ctx,weapon,token,roll,{noAbilityDamage=true}={}) {
     pendingAttacks.delete(actorId);
   }
 }
+/**
+ * A Cleave hit is NOT the item's normal damage action. Roll the weapon's base
+ * dice in a separate native D&D5e damage chat card, without any ability, magical
+ * or situational flat bonuses. The attack itself still uses the real weapon.
+ */
+function cleaveDiceFormula(weapon, attackRoll) {
+  const base=weapon?.system?.damage?.base;
+  if(!base || base.custom?.enabled) return null; // Never guess what a custom formula means.
+  const number=Number(base.number), faces=Number(base.denomination);
+  if(!Number.isInteger(number)||number<1||number>20 || ![4,6,8,10,12,20].includes(faces)) return null;
+  const count=number*(attackRoll?.isCritical===true?2:1);
+  return `${count}d${faces}`;
+}
+async function rollCleaveDamage(ctx,weapon,target,attackRoll) {
+  const formula=cleaveDiceFormula(weapon,attackRoll);
+  if(!formula) {
+    warn("Cleave: this weapon has no supported base damage dice. Roll its unmodified weapon dice manually.");
+    return false;
+  }
+  const DamageRoll=CONFIG.Dice?.DamageRoll;
+  if(!DamageRoll || typeof DamageRoll.toMessage!=="function") {
+    warn("Cleave: native D&D5e damage roll unavailable.");
+    return false;
+  }
+  const type=typeOf(weapon);
+  const roll=new DamageRoll(`${formula}[${type}]`,ctx.actor.getRollData?.()??{},{
+    type,flavor:"Cleave — weapon dice only"
+  });
+  const descriptor={
+    token:target.document.uuid,
+    actor:target.actor.uuid,
+    name:label(target),
+    ac:null
+  };
+  await DamageRoll.toMessage([roll],{
+    type:"damage",
+    flavor:`${weapon.name} — Cleave damage (no modifiers)`,
+    speaker:ChatMessage.getSpeaker({actor:ctx.actor,token:ctx.token?.document}),
+    system:{targets:[descriptor]}
+  },{create:true});
+  return true;
+}
+async function rollCleave(ctx,target) {
+  const weapon=ctx.item, actor=ctx.actor;
+  const activity=[...(weapon?.system?.activities?.values?.()??[])]
+    .find(a=>a.type==="attack" && typeof a.rollAttack==="function");
+  if(!activity){warn("Cleave: no native Attack activity found on the weapon.");return false;}
+  if(pendingAttacks.has(actor.uuid))return false;
+  const previous=[...(game.user?.targets??[])];
+  pendingAttacks.add(actor.uuid);
+  try {
+    await target.setTarget(true,{releaseOthers:true,user:game.user});
+    // This is the second attack roll, in addition to the original successful hit.
+    const attacks=await activity.rollAttack({}, {configure:false});
+    if(!attacks?.length)return false;
+    // The second target only takes damage if its own attack roll hits.
+    if(!success(attacks[0],target))return true;
+    return rollCleaveDamage(ctx,weapon,target,attacks[0]);
+  } finally {
+    for(const t of [...(game.user?.targets??[])])
+      await t.setTarget(false,{releaseOthers:false,user:game.user});
+    for(const t of previous)
+      await t.setTarget(true,{releaseOthers:false,user:game.user});
+    pendingAttacks.delete(actor.uuid);
+  }
+}
 function otherCleaveTargets(ctx,first) {
   if(!ctx.token||!first) return [];
   return [...(canvas.tokens?.placeables??[])].filter(t=>
@@ -434,7 +500,7 @@ async function onNativeAttack(rolls,data) {
     const target=candidates.find(t=>t.document.uuid===chosen);
     if(target && once(ctx.actor,"cleave")) {
       await detailCard(ctx.actor,"cleave",`Swing at a second creature within 5 ft of ${label(selectedTarget)}.`);
-      await rollExtra(ctx,ctx.item,target,roll);
+      await rollCleave(ctx,target);
     }
   }else if(mastery==="push") {
     if(!sizeAllowed(ctx.actor,selectedTarget.actor))return;

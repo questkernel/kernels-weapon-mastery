@@ -1,5 +1,16 @@
 # Kernel's Weapon Mastery — Changelog
 
+## 3.0.0-dev.3 — Cleave gets its own dice-only damage roll
+
+- After a successful primary hit, the attacking player chooses an eligible second creature.
+- Cleave's second attack uses the original D&D5e weapon activity, not a detached copy with a negative damage offset.
+- On a second hit, a **separate D&D5e damage chat roll** contains only base weapon dice (e.g. greataxe 1d12, critical 2d12). No STR/DEX, magical flat bonus or situational damage modifier is included.
+- No extra damage roll is created if the second attack misses.
+- NPC labels remain masked where configured; Cleave uses no GM socket or authorisation.
+- Regression tests cover hit, miss, critical dice, modifier exclusion and player ownership.
+- Development only: live Foundry verification still required.
+
+
 ## 3.0.0-dev.2 — Native Push and player-owned combat dialogs
 
 - Player rolls a qualifying attack and receives the **Push** distance dialog on their own Foundry client (5 feet, 10 feet, or Cancel).

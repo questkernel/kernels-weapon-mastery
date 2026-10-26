@@ -19,6 +19,7 @@ const hooks={};
 const messages=[];
 let number=0, damageApplied=[],effects=[],conditions=[],saveDC=0;
 let selection=null,extraAttacks=0,extraDamages=0,extraBonus="";
+let cleaveAttacks=0,cleaveDamageCards=[],cleaveOutcome={isSuccess:true,total:18,isCritical:false};
 let moveResult=true,moveCalls=[],socketCalls=[],warnings=[],dialogs=[];
 const socketHandlers={};
 const gm={id:"gm",active:true,isGM:true};
@@ -32,6 +33,7 @@ const actor={
     attributes:{prof:3},traits:{size:"med",weaponProf:{mastery:{value:["weapon:mar:shortsword","weapon:mar:greataxe","weapon:sim:dagger","weapon:mar:maul"]}}}
   },
   effects:[],items:[],
+  getRollData:()=>({}),
   getActiveTokens:()=>[],
   testUserPermission:user=>user.id!=="intruder",
   createEmbeddedDocuments:async (_name,arr)=>{effects.push(...arr);return arr}
@@ -42,8 +44,11 @@ const item={
     type:{baseItem:"shortsword"},
     identifier:"shortsword",mastery:"vex",
     properties:new Set(["fin","lgt"]),equipped:true,quantity:1,
-    damage:{base:{types:["piercing"],bonus:"1"}},
-    activities:new Map([["atk",{type:"attack"}]]),
+    damage:{base:{number:1,denomination:6,types:["piercing"],bonus:"1"}},
+    activities:new Map([["atk",{type:"attack",
+      async rollAttack(){cleaveAttacks++;return[cleaveOutcome]},
+      async rollDamage(){throw new Error("Cleave must not call the normal weapon damage activity")}
+    }]]),
     masteryOptions:["graze","push","sap","slow","topple","vex"]
   },
   img:"icons/svg/sword.svg",
@@ -95,7 +100,10 @@ const context={
     isNewerVersion:()=>true
   },applications:{api:{DialogV2:{confirm:async()=>true,wait:async options=>{dialogs.push(options.window.title);return selection===false?null:selection??targetToken.document.uuid}}}}},
   ActiveEffect:{implementation:{getEffectStart:()=>({time:100,round:1,turn:0})}},
-  CONFIG:{Token:{movement:{defaultAction:"walk"}},Item:{documentClass:class{
+  CONFIG:{Token:{movement:{defaultAction:"walk"}},Dice:{DamageRoll:class{
+    constructor(formula,data,options){this.formula=formula;this.data=data;this.options=options}
+    static async toMessage(rolls,message,options){cleaveDamageCards.push({rolls,message,options});return message}
+  }},Item:{documentClass:class{
     constructor(data,{parent}){this.data=data;this.parent=parent;extraBonus=data.system.damage.base.bonus;
       this.system={activities:new Map([["attack",{type:"attack",rollAttack:async()=>{extraAttacks++;return [{isSuccess:true,total:18}]},
         rollDamage:async()=>{extraDamages++;return []}}]])};}
@@ -140,6 +148,9 @@ async function run(){
   assert.deepEqual(Array.from(js("otherCleaveTargets")({token:mainToken,item},targetToken)).map(t=>t.id),["second"]);
   const opts=js("extraDamageWeapon")(item,4);
   assert.equal(opts.data.system.damage.base.bonus,"(1) - 4","No positive ability damage in extra attacks");
+  const greataxe={system:{damage:{base:{number:1,denomination:12,bonus:"99",types:["slashing"]}}}};
+  assert.equal(js("cleaveDiceFormula")(greataxe,{isCritical:false}),"1d12","Greataxe Cleave is dice-only");
+  assert.equal(js("cleaveDiceFormula")(greataxe,{isCritical:true}),"2d12","Critical Greataxe Cleave doubles dice");
   assert.equal(js("effectRecord")(item,"slow").system.changes.length,5);
   assert.equal(js("effectRecord")(item,"slow").duration.expiry,"sourceStart");
   assert.equal(js("effectRecord")(item,"vex").duration.expiry,"sourceEnd");
@@ -193,11 +204,14 @@ async function run(){
   selection=nextToken.document.uuid;
   game.user.targets.clear();game.user.targets.add(targetToken);
   await js("onNativeAttack")([{options:{mastery:"cleave",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
-  assert.equal(extraAttacks,1,"Cleave invokes a new native attack");
-  assert.equal(extraDamages,1,"Successful secondary attack rolls damage");
-  assert.equal(extraBonus,"(1) - 4","Cleave does not add positive ability damage");
+  assert.equal(cleaveAttacks,1,"Cleave invokes a second native attack on the real weapon");
+  assert.equal(cleaveDamageCards.length,1,"Successful Cleave produces a separate native damage card");
+  assert.equal(cleaveDamageCards[0].rolls[0].formula,"1d6[piercing]","Cleave damage consists of weapon dice only");
+  assert.equal(cleaveDamageCards[0].message.type,"damage","Cleave publishes a D&D5e damage message");
+  assert.equal(cleaveDamageCards[0].message.system.targets[0].token,nextToken.document.uuid);
+  assert.equal(extraDamages,0,"Cleave never calls the normal damage activity");
   await js("onNativeAttack")([{options:{mastery:"cleave",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
-  assert.equal(extraAttacks,1,"Cleave once per turn");
+  assert.equal(cleaveAttacks,1,"Cleave once per turn");
 
   // Nick can borrow a different mastered Light weapon, with no bonus action.
   actor.system.traits.weaponProf.mastery.value.push("weapon:sim:dagger");
@@ -206,8 +220,8 @@ async function run(){
   actor.items=[item,off];
   selection=off.id;
   await js("onNativeAttack")([{options:{mastery:"vex",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
-  assert.equal(extraAttacks,2,"Nick performs the extra native attack");
-  assert.equal(extraDamages,2,"Nick rolls damage using native activity");
+  assert.equal(extraAttacks,1,"Nick performs its extra native attack");
+  assert.equal(extraDamages,1,"Nick uses native damage activity");
   assert.equal(extraBonus,"(1) - 4","Nick excludes positive ability modifier");
   // Player sees Push dialog locally; SocketLib returns GM-confirmed movement.
   game.user=player;
@@ -256,11 +270,29 @@ async function run(){
   selection=nextToken.document.uuid;
   game.combat.round++;
   const countBefore=socketCalls.length;
-  const attacksBefore=extraAttacks;
+  const attacksBefore=cleaveAttacks;
+  const cardsBefore=cleaveDamageCards.length;
   await js("onNativeAttack")([{options:{mastery:"cleave",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
   assert.equal(dialogs.at(-1),"Cleave: Second Creature","Attacking player receives Cleave dialog");
-  assert.equal(extraAttacks,attacksBefore+1,"Player rolls Cleave follow-up locally");
+  assert.equal(cleaveAttacks,attacksBefore+1,"Player rolls Cleave follow-up locally");
+  assert.equal(cleaveDamageCards.length,cardsBefore+1,"Player receives distinct dice-only Cleave damage card");
   assert.equal(socketCalls.length,countBefore,"Cleave does not contact GM");
+
+  // A missed second attack MUST NOT create a damage roll.
+  game.combat.round++;
+  cleaveOutcome={isSuccess:false,total:5,isCritical:false};
+  const beforeMiss=cleaveDamageCards.length;
+  await js("onNativeAttack")([{options:{mastery:"cleave",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(cleaveDamageCards.length,beforeMiss,"Missed Cleave attack creates no damage roll");
+
+  // A critical Cleave doubles dice, never adds STR, DEX or the weapon's flat bonus.
+  game.combat.round++;
+  cleaveOutcome={isSuccess:true,total:25,isCritical:true};
+  item.system.damage.base.bonus="999";
+  await js("onNativeAttack")([{options:{mastery:"cleave",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(cleaveDamageCards.at(-1).rolls[0].formula,"2d6[piercing]","Critical Cleave doubles raw weapon dice only");
+  assert.ok(!cleaveDamageCards.at(-1).rolls[0].formula.includes("999"),"No weapon flat modifiers");
+  assert.equal(socketCalls.length,countBefore,"All Cleave rolls remain local to the player");
   console.log("QuestKernel core: player Push dialog, GM-confirmed movement, blocked moves, forged socket denial, player-only Cleave validated");
 }
 run().catch(err=>{console.error(err);process.exitCode=1});

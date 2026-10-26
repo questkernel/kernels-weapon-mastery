@@ -4,7 +4,7 @@ Standalone implementation of the **eight 2024 D&D 5e Weapon Masteries** for **Fo
 
 ## Development status
 
-**3.0.0-dev.2 — isolated development branch `feature/questkernel-native-core`.** This is a native engine rewrite; not a tested production release. Keep your existing published version until live combat passes.
+**3.0.0-dev.3 — isolated development branch `feature/questkernel-native-core`.** This is a native engine rewrite; not a tested production release. Keep your existing published version until live combat passes.
 
 The module uses the stock system's `dnd5e.preRollAttack` and `dnd5e.rollAttack` events, native `ActiveEffect` documents, native D&D5e saving throws, weapon activities and damage rolls, and SocketLib's verified caller identity for permissions. All secondary attacks use the D&D5e attack/damage activities.
 
@@ -12,7 +12,7 @@ The module uses the stock system's `dnd5e.preRollAttack` and `dnd5e.rollAttack` 
 
 | Mastery | Behaviour |
 | --- | --- |
-| **Cleave** | After a hit, choose a second creature within 5 feet of the first and inside the weapon's reach. One second native attack per turn; positive ability bonus is excluded from its damage. |
+| **Cleave** | After a hit, the player chooses a second creature within 5 feet of the first and inside reach. A second attack roll uses the original weapon's D&D5e attack activity. **Only if that attack hits, a distinct D&D5e damage card rolls the weapon's base dice without any flat modifiers** (critical doubles dice). No GM socket or automatic damage activity. |
 | **Graze** | On a miss, deals the nonnegative attacking ability modifier in weapon damage (no added magic bonuses). Auto-applied by the GM when connected. |
 | **Nick** | While taking your Attack action, choose a different equipped Light weapon. Roll its additional attack as part of the action, once per turn, without a positive ability modifier to damage unless the actor has Two-Weapon Fighting. Requires an eligible Nick mastery and a selected target. |
 | **Push** | After a qualifying hit, the attacker chooses **10 feet**, **5 feet**, or **Cancel**. SocketLib delegates only the authorised NPC movement to the GM; the GM uses Foundry v14 `TokenDocument.move()` with walls and token blocking enabled. The result is returned to the player, including blocked-movement failures. |
@@ -34,7 +34,7 @@ One target must be selected before attacking for hit-dependent mastery resolutio
 
 ## Multiplayer and permissions
 
-**The attacking player receives the Cleave and Push dialogs.** Cleave rolls the additional attack on the attacker's client, using that actor's native D&D5e attack and damage activity; it never asks the GM to roll it. On Push, the player chooses the distance and SocketLib makes a request to the active GM without opening a GM dialog. The GM validates the **socket-authenticated caller** (not an untrusted ID from request data), actor ownership, item/mastery, target size, and melee range before running Foundry's forced TokenDocument movement. SocketLib returns a success/failure result to the player; rejection does not claim success. A connected GM is required only for actions affecting creatures the player cannot directly modify.
+**The attacking player receives the Cleave and Push dialogs.** Cleave rolls the additional attack on the attacker's client using the original D&D5e weapon activity, then creates a separate dice-only damage message if the second attack hits. It never asks the GM to roll it. On Push, the player chooses the distance and SocketLib makes a request to the active GM without opening a GM dialog. The GM validates the **socket-authenticated caller** (not an untrusted ID from request data), actor ownership, item/mastery, target size, and melee range before running Foundry's forced TokenDocument movement. SocketLib returns a success/failure result to the player; rejection does not claim success. A connected GM is required only for actions affecting creatures the player cannot directly modify.
 
 ## Installation for testing
 
