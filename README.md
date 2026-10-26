@@ -1,75 +1,73 @@
 # Kernel's Weapon Mastery
 
-Bring the 2024 D&D 5e Weapon Mastery rules into your Foundry battles. Your choice of weapon matters: knock enemies down, push them back, slow them, or leave them open for another hit. Kernel's Weapon Mastery handles many of those effects during combat and gives you clear choices when a decision is needed.
+**Standalone, native 2024 D&D 5e weapon masteries for Foundry VTT v14.**
 
-**For players:** use a weapon you have selected for mastery and fight as normal. The module follows your attack and shows the result in chat. **For GMs:** there's an optional setting to let NPCs use their weapons' mastery properties without editing every monster sheet.
+All eight PHB masteries work through the **Foundry v14 / D&D5e 6** combat APIs, with no Midi-QOL integration, combat automation framework, or Patreon gate. SocketLib is the only required module, solely for authorised GM-side NPC movement, HP and Active Effect changes.
 
-[![Features](https://img.shields.io/badge/Features-3c7ea8?style=for-the-badge)](#what-it-does) [![Masteries](https://img.shields.io/badge/8_Masteries-8b5cf6?style=for-the-badge)](#the-eight-masteries) [![Install](https://img.shields.io/badge/Install-2a9369?style=for-the-badge)](#installation) [![GM%20Settings](https://img.shields.io/badge/GM_Settings-b7791f?style=for-the-badge)](#gm-settings)
+## Requirements
 
-## What it does
-
-- Uses the mastery listed on your weapon, including many enchanted or imported versions of familiar weapons.
-- Offers help with **Cleave, Graze, Nick, Push, Sap, Slow, Topple and Vex**.
-- Shows straightforward results in chat instead of making you track every effect yourself.
-- Lets the GM automate conditions and Push movement, or handle those parts manually.
-- Can hide NPC names and AC from player-facing mastery messages.
-- Works with Midi-QOL and its normal combat flow.
+- **Foundry VTT 14.369+**
+- **D&D5e 6.0+** (verified on **6.0.6**)
+- **SocketLib 1.1.4+** enabled
+- Midi-QOL is **not required or used**.
+- QuestKernel Smart 5e Automation is optional. If enabled, it can open the system's ordinary damage dialog after attacks; Weapon Mastery does not require it.
 
 ## The eight masteries
 
-| Mastery | What it means in a fight |
+| Mastery | Gameplay |
 | --- | --- |
-| **Cleave** | Carry a powerful hit through to another nearby enemy. |
-| **Graze** | Deal a little damage even when an attack misses. |
-| **Nick** | Make a qualifying Light-weapon follow-up attack as part of your Attack action. |
-| **Push** | Drive an enemy away from you. |
-| **Sap** | Make an enemy's next attack harder to land. |
-| **Slow** | Reduce an enemy's movement speed. |
-| **Topple** | Force a saving throw or knock an enemy prone. |
-| **Vex** | Set up advantage on your next attack against the same target. |
+| **Cleave** | On a hit, the attacking player chooses a second eligible creature within 5 feet of the original target and within weapon reach. QuestKernel rolls the extra attack with the actual weapon. **On a hit, a separate D&D5e damage card uses weapon dice only, with no flat damage modifiers**. Critical hits double the dice. Includes allies in the available targets; choosing an ally is entirely voluntary. |
+| **Graze** | On an attack miss, applies the attacking ability modifier (minimum zero) as weapon-type damage. The GM client authorises any change to NPC HP. |
+| **Nick** | Posts an **informational chat reminder** on a qualifying Light-weapon attack. The player chooses a different Light weapon, target and action and rolls it normally. **No weapon choice dialog, second attack roll, damage roll or automatic action use.** Once per combat turn; repeatable for separate attacks outside combat. |
+| **Push** | The attacking player selects 5 feet, 10 feet or Cancel. With GM-approved movement enabled, the GM client attempts collision-aware native Foundry token movement. Blocked movement is reported, not silently forced. |
+| **Sap** | Applies a native effect imposing disadvantage on the next attack until consumed or expired. |
+| **Slow** | Applies a native Active Effect reducing movement speeds by 10 feet for the effect duration. |
+| **Topple** | Requests the target's Constitution saving throw against 8 + proficiency bonus + attack ability modifier; a failure applies Prone when automatic conditions are enabled. |
+| **Vex** | Creates a target-specific native advantage effect for the attacker's next attack against that creature. |
 
-The module follows the weapon mastery rules; it does not grant every character mastery with every weapon. Some outcomes still need a GM decision, especially if movement is blocked.
+## How to enable mastery
+
+For a player character, open the D&D5e sheet's **Configure Weapon Proficiencies → Mastery** controls and select mastered weapon types. Equipping a mastery weapon alone does not grant mastery entitlement. The module recognises base weapon identifiers on named, silvered, enchanted and imported weapon copies.
+
+**NPC mastery is free and optional.** The GM can enable **NPC Weapon Mastery** under the module's world settings; it is off by default.
+
+## Combat workflow
+
+1. Select the creature you are attacking and roll your normal D&D5e weapon attack.
+2. The module checks your mastery entitlement and the attack result.
+3. Where appropriate, it applies the native effect or opens the **player-side** Cleave/Push choice dialog. Nick posts a chat reminder without interrupting the player.
+4. For targets whose documents players cannot modify, the module uses SocketLib to ask a connected GM client to perform the validated change. No GM prompt is required.
+5. D&D5e produces the normal attack/damage cards. Cleave has its own separate dice-only secondary damage card.
+
+**Cleave and Nick cooldowns:** once per combat turn, with no frozen out-of-combat timer. Free-play attacks can independently trigger these features.
+
+## Settings
+
+- **NPC Weapon Mastery** (off by default).
+- **Hide NPC Information** (on by default): anonymises enemy references in player-facing mastery messages.
+- **Public Cards**: brief supplementary cards or off. Nick's actionable reminder uses its own chat card.
+- **Auto-Apply Conditions**: native conditions and temporary effects.
+- **Auto-Move Push Targets**: enabled by default; disabling leaves Push positioning to the GM.
+- **Mastery Selection Warnings**, **No-Target Warnings** and **Debug Logging**.
 
 ## Installation
 
-**You need:** Foundry VTT v14 (minimum **14.367**), the D&D 5e system (minimum **5.3.3**) and **Midi-QOL** (minimum **14.0.12**). The current release was tested previously on Foundry 14.368 and D&D 5e 6.0.3; the NPC option also has automated access tests.
+In Foundry **Add-on Modules → Install Module → Manifest URL**, paste:
 
-1. Install and enable Midi-QOL with its own required dependencies.
-2. In Foundry's **Add-on Modules** setup screen, choose **Install Module**.
-3. Paste the manifest URL below and install Kernel's Weapon Mastery.
-4. Enable the module in your world and reload.
+`https://github.com/questkernel/kernels-weapon-mastery/releases/latest/download/module.json`
 
-```text
-https://github.com/questkernel/kernels-weapon-mastery/releases/latest/download/module.json
-```
+Enable SocketLib and Kernel's Weapon Mastery in your D&D5e world. If updating an existing Midi-dependent installation, use this new release, disable Midi if no other modules require it, and reload all connected clients.
 
-## Getting started
+## Notes and limitations
 
-**Player characters:** select your mastered weapons under **Configure Weapon Proficiencies → Mastery** on your character sheet. Having a weapon with a mastery property is not enough by itself. If your weapon can use an alternative mastery on a particular attack, the module uses the selected attack mastery where supported.
+- The module is intended for D&D5e 2024 weapon mastery mechanics, not blanket combat automation, automatic damage to every attack, or automatic spell targeting.
+- Native Foundry token movement respects scene and wall constraints; forced Push can legitimately fail where movement is blocked.
+- The normal attack/damage dialog chain is optionally supplied by **QuestKernel Smart 5e Automation**.
+- If a weapon mastery does not activate, first verify actor mastery selection, a visible selected target, and the weapon's actual base item.
+- The GM must be connected for player-triggered NPC document changes.
 
-**NPCs:** the GM can enable **Grant Weapon Mastery to NPCs** under Module Settings. NPCs can then use the recognised mastery properties of weapons they attack with; you don't need to update their proficiency selections. It is **off by default** and doesn't change character mastery or write to monster sheets.
+## Licence and support
 
-## GM settings
+**Free to use**, subject to the supplied **QuestKernel Weapon Mastery Free Software Licence Agreement** in [LICENSE](LICENSE). This is a proprietary free-use licence, **not MIT**. There is no premium NPC extension.
 
-| Setting | Use |
-| --- | --- |
-| **Grant Weapon Mastery to NPCs** | Let NPCs use the mastery on their weapons without individual selections. |
-| **Hide NPC names/AC** | Keep hidden monster information out of player-facing mastery messages. |
-| **Whisper mastery detail to GM** | Send the GM additional combat detail privately. |
-| **Auto-apply conditions/effects** | Apply supported mastery effects automatically. |
-| **Auto-move Push targets** | Move targets when possible; otherwise the GM can move them. |
-| **Public mastery cards** | Show brief chat results or turn the extra cards off. |
-| **Warnings and debug logging** | Control helpful notices and technical diagnostics. |
-
-## Compatibility and notes
-
-- Uses the 2024 D&D 5e Weapon Mastery rules and Midi-QOL.
-- Push checks for blocked movement.
-- Homebrew weapons need a valid weapon mastery property.
-- If a wall, token, permission or workflow prevents automatic resolution, the GM may need to handle the effect manually.
-
-## Support and updates
-
-Report issues on the [GitHub issue tracker](https://github.com/questkernel/kernels-weapon-mastery/issues). Include your Foundry, D&D 5e and Midi-QOL versions and a description of what happened.
-
-For changes between versions, see the [changelog](CHANGELOG.md). Kernel's Weapon Mastery is QuestKernel software supplied under the [licence](LICENSE);
+Issues: https://github.com/questkernel/kernels-weapon-mastery/issues

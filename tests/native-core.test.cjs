@@ -1,0 +1,389 @@
+"use strict";
+const assert=require("node:assert/strict");
+const fs=require("node:fs");
+const path=require("node:path");
+const vm=require("node:vm");
+const root=path.join(__dirname,"..");
+const manifest=JSON.parse(fs.readFileSync(path.join(root,"module.json"),"utf8"));
+const source=fs.readFileSync(path.join(root,"scripts","qkwm-core.js"),"utf8");
+assert.deepEqual(manifest.esmodules,["scripts/qkwm-core.js"]);
+assert.deepEqual(manifest.relationships.requires.map(x=>x.id),["socketlib"]);
+assert.ok(!source.includes("game.socket.emit"),"Transport must use a verified requester identity");
+assert.ok(!/midi.?qol/i.test(source),"Standalone engine must not call another combat module");
+
+const settings={
+  npcWeaponMastery:false,hideNpcInfoFromPlayers:true,publicCardMode:"off",
+  autoApplyConditions:true,autoMovePush:true,debug:false,blockedMasteryWarning:false
+};
+const hooks={};
+const messages=[];
+let number=0, damageApplied=[],effects=[],conditions=[],saveDC=0;
+let selection=null,extraAttacks=0,extraDamages=0,extraBonus="";
+let cleaveAttacks=0,cleaveDamageCards=[],cleaveOutcome={isSuccess:true,total:18,isCritical:false};
+let moveResult=true,moveCalls=[],socketCalls=[],warnings=[],dialogs=[];
+const socketHandlers={};
+const gm={id:"gm",active:true,isGM:true};
+const player={id:"player",active:true,isGM:false,targets:new Set()};
+const intruder={id:"intruder",active:true,isGM:false,targets:new Set()};
+const users={get:id=>[gm,player,intruder].find(u=>u.id===id),find:fn=>[gm,player].find(fn),some:fn=>[gm,player].some(fn)};
+const actor={
+  id:"pc",uuid:"Actor.pc",type:"character",isOwner:true,name:"Hero",hasPlayerOwner:true,
+  system:{
+    abilities:{str:{mod:3},dex:{mod:4}},
+    attributes:{prof:3},traits:{size:"med",weaponProf:{mastery:{value:["weapon:mar:shortsword","weapon:mar:greataxe","weapon:sim:dagger","weapon:mar:maul"]}}}
+  },
+  effects:[],items:[],
+  getRollData:()=>({}),
+  getActiveTokens:()=>[],
+  testUserPermission:user=>user.id!=="intruder",
+  createEmbeddedDocuments:async (_name,arr)=>{effects.push(...arr);return arr}
+};
+const item={
+  id:"sword",uuid:"Actor.pc.Item.sword",name:"Shortsword +1",type:"weapon",parent:actor,
+  system:{
+    type:{baseItem:"shortsword"},
+    identifier:"shortsword",mastery:"vex",
+    properties:new Set(["fin","lgt"]),equipped:true,quantity:1,
+    damage:{base:{number:1,denomination:6,types:["piercing"],bonus:"1"}},
+    activities:new Map([["atk",{type:"attack",
+      async rollAttack(){cleaveAttacks++;return[cleaveOutcome]},
+      async rollDamage(){throw new Error("Cleave must not call the normal weapon damage activity")}
+    }]]),
+    masteryOptions:["graze","push","sap","slow","topple","vex"]
+  },
+  img:"icons/svg/sword.svg",
+  toObject(){return {
+    type:"weapon",name:this.name,
+    system:{damage:{base:{bonus:"1",types:["piercing"]}},activities:{atk:{type:"attack"}}},
+    flags:{}
+  }}
+};
+const foe={uuid:"Actor.foe",name:"Hidden Monster",type:"npc",hasPlayerOwner:false,
+  system:{traits:{size:"med"},attributes:{ac:{value:15}}},
+  effects:[],
+  async createEmbeddedDocuments(_name,arr){effects.push(...arr);return arr;},
+  async applyDamage(arr){damageApplied.push(...arr);return this;},
+  async rollSavingThrow({target}){saveDC=target;return[{isSuccess:false,total:7}]},
+  async toggleStatusEffect(name){conditions.push(name);}
+};
+const mainToken={id:"main",actor,center:{x:50,y:50},document:{uuid:"Scene.a.Token.main",x:0,y:0,hidden:false}};
+const targetToken={id:"target",actor:foe,center:{x:150,y:50},document:{
+  uuid:"Scene.a.Token.target",x:100,y:0,hidden:false,
+  async move(p,options){
+    moveCalls.push({position:p,options});
+    if(!moveResult) return false;
+    Object.assign(this,p);return true;
+  }
+},checkCollision:()=>false};
+const nextToken={id:"second",actor:foe,center:{x:150,y:150},document:{uuid:"Scene.a.Token.second",x:100,y:100,hidden:false}};
+Object.defineProperty(targetToken,"center",{get(){return {x:this.document.x+50,y:this.document.y+50}}});
+for(const t of [mainToken,targetToken,nextToken]) t.setTarget=async (enabled,{releaseOthers}={})=>{
+  if(releaseOthers) game.user.targets.clear();
+  if(enabled) game.user.targets.add(t);else game.user.targets.delete(t);
+};
+const map=new Map([[actor.uuid,actor],[item.uuid,item],[foe.uuid,foe]]);
+actor.getActiveTokens=()=>[mainToken];
+const game={
+  user:{...gm,targets:new Set()},users,system:{id:"dnd5e",version:"6.0.6"},
+  settings:{get:(_id,name)=>settings[name],register:()=>{}},
+  time:{worldTime:100},combat:{id:"c",round:1,turn:0,started:true,combatant:{actor},combatants:[{actor}]},
+  socket:{on(){},emit(){}}
+};
+const context={
+  console,game,
+  canvas:{grid:{size:100,getSnappedPoint:p=>({x:Math.round(p.x/100)*100,y:Math.round(p.y/100)*100})},scene:{grid:{distance:5}},dimensions:{width:3000,height:3000},
+    tokens:{controlled:[],placeables:[mainToken,targetToken,nextToken]}},
+  foundry:{utils:{
+    getProperty:(obj,key)=>key.split(".").reduce((a,k)=>a?.[k],obj),
+    escapeHTML:s=>s,
+    randomID:()=>String(++number),
+    isNewerVersion:()=>true
+  },applications:{api:{DialogV2:{confirm:async()=>true,wait:async options=>{dialogs.push(options.window.title);return selection===false?null:selection??targetToken.document.uuid}}}}},
+  ActiveEffect:{implementation:{getEffectStart:()=>({time:100,round:1,turn:0})}},
+  CONFIG:{Token:{movement:{defaultAction:"walk"}},Dice:{DamageRoll:class{
+    constructor(formula,data,options){this.formula=formula;this.data=data;this.options=options}
+    static async toMessage(rolls,message,options){cleaveDamageCards.push({rolls,message,options});return message}
+  }},Item:{documentClass:class{
+    constructor(data,{parent}){this.data=data;this.parent=parent;extraBonus=data.system.damage.base.bonus;
+      this.system={activities:new Map([["attack",{type:"attack",rollAttack:async()=>{extraAttacks++;return [{isSuccess:true,total:18}]},
+        rollDamage:async()=>{extraDamages++;return []}}]])};}
+  }}},
+  CONST:{DOCUMENT_OWNERSHIP_LEVELS:{OWNER:3},GRID_SNAPPING_MODES:{TOP_LEFT_VERTEX:1}},
+  ChatMessage:{getSpeaker:()=>({alias:"hero"}),create:async data=>{messages.push(data);return data}},
+  Hooks:{once(name,cb){hooks[name]=cb},on(name,cb){hooks[name]=cb}},
+  ui:{notifications:{warn:msg=>warnings.push(msg),error:msg=>warnings.push(msg)}},
+  socketlib:{registerModule:()=>({
+    register:(name,fn)=>{socketHandlers[name]=fn},
+    async executeAsGM(name,payload){
+      socketCalls.push({name,payload});
+      const caller=game.user;
+      game.user=gm;
+      try{return await socketHandlers[name].call({socketdata:{userId:caller.id}},payload)}
+      finally{game.user=caller}
+    }
+  })},
+  fromUuid:async uuid=>map.get(uuid)??null
+};
+vm.createContext(context);
+vm.runInContext(source,context,{filename:"qkwm-core.js"});
+hooks["socketlib.ready"]();
+assert.equal(typeof socketHandlers.resolveMastery,"function");
+const js=code=>vm.runInContext(code,context);
+async function run(){
+  const q=js("QKWM");
+  for(const type of ["cleave","graze","nick","push","sap","slow","topple","vex"]) {
+    assert.ok([...Object.values(q.PHB_WEAPON_MASTERIES)].includes(type),type);
+  }
+  assert.equal(js("allowed")(actor,item,"vex"),true,"PC has shortsword mastery");
+  actor.system.traits.weaponProf.mastery.value=[];
+  assert.equal(js("allowed")(actor,item,"vex"),false,"Unselected PC denied");
+  settings.npcWeaponMastery=true;
+  assert.equal(js("allowed")({...actor,type:"npc"},item,"vex"),true,"NPC override works");
+  settings.npcWeaponMastery=false;
+  actor.system.traits.weaponProf.mastery.value=["weapon:mar:shortsword","weapon:mar:greataxe"];
+  assert.equal(js("masteryFor")(item,[{options:{mastery:"sap"}}]),"sap","Native mastery override");
+  assert.equal(js("success")({total:16},targetToken),true);
+  assert.equal(js("success")({total:12},targetToken),false);
+  assert.equal(js("sizeAllowed")(actor,foe),true);
+  assert.deepEqual(Array.from(js("otherCleaveTargets")({token:mainToken,item},targetToken)).map(t=>t.id),["second"]);
+  const greataxe={system:{damage:{base:{number:1,denomination:12,bonus:"99",types:["slashing"]}}}};
+  assert.equal(js("cleaveDiceFormula")(greataxe,{isCritical:false}),"1d12","Greataxe Cleave is dice-only");
+  assert.equal(js("cleaveDiceFormula")(greataxe,{isCritical:true}),"2d12","Critical Greataxe Cleave doubles dice");
+  assert.equal(js("effectRecord")(item,"slow").system.changes.length,5);
+  assert.equal(js("effectRecord")(item,"slow").duration.expiry,"sourceStart");
+  assert.equal(js("effectRecord")(item,"vex").duration.expiry,"sourceEnd");
+  await js("doGMOperation")({id:"a",mastery:"graze",actorUuid:actor.uuid,itemUuid:item.uuid,targetUuid:targetToken.document.uuid,ability:"dex"},"gm");
+  assert.deepEqual(damageApplied.map(x=>x.value),[4],"Graze damage uses ability, not enchanted bonus");
+  await js("doGMOperation")({id:"a",mastery:"graze",actorUuid:actor.uuid,itemUuid:item.uuid,targetUuid:targetToken.document.uuid,ability:"dex"},"gm");
+  assert.equal(damageApplied.length,1,"Duplicate request rejected");
+  await js("doGMOperation")({id:"b",mastery:"topple",actorUuid:actor.uuid,itemUuid:item.uuid,targetUuid:targetToken.document.uuid,ability:"dex"},"gm");
+  assert.equal(saveDC,15,"Topple DC = 8+3+4");
+  assert.deepEqual(conditions,["prone"]);
+  await js("doGMOperation")({id:"c",mastery:"slow",actorUuid:actor.uuid,itemUuid:item.uuid,targetUuid:targetToken.document.uuid},"gm");
+  assert.equal(effects.at(-1).flags["kernels-weapon-mastery"].kind,"slow");
+  assert.equal(effects.at(-1).system.changes[0].key,"system.attributes.movement.speeds.walk");
+  await js("doGMOperation")({id:"d",mastery:"vex",actorUuid:actor.uuid,itemUuid:item.uuid,targetUuid:targetToken.document.uuid},"gm");
+  assert.equal(effects.at(-1).flags["kernels-weapon-mastery"].targetUuid,targetToken.document.uuid);
+  assert.equal(effects.at(-1).flags["kernels-weapon-mastery"].kind,"vex");
+  await js("doGMOperation")({id:"e",mastery:"push",actorUuid:actor.uuid,itemUuid:item.uuid,sourceTokenUuid:mainToken.document.uuid,targetUuid:targetToken.document.uuid,feet:10},"gm");
+  assert.ok(targetToken.document.x>100,"Push updates native TokenDocument");
+  await js("doGMOperation")({id:"f",mastery:"sap",actorUuid:actor.uuid,itemUuid:item.uuid,targetUuid:targetToken.document.uuid},"gm");
+  assert.equal(effects.at(-1).flags["kernels-weapon-mastery"].kind,"sap");
+  const off={...item,id:"other",name:"Dagger",system:{...item.system,type:{baseItem:"dagger"},properties:new Set(["lgt"]),equipped:true}};
+  actor.items=[item,off];
+  assert.equal(js("nickOffhands")({actor,item}).length,1,"Nick finds other equipped Light weapon");
+  assert.ok(typeof hooks["dnd5e.postRollAttack"]==="function","Native post-attack hook registered");
+  assert.ok(typeof hooks["dnd5e.preRollAttack"]==="function","Native roll config hook registered");
+
+  // Advantage/disadvantage must be injected into stock D&D5e rolls.
+  game.user.targets.clear();game.user.targets.add(targetToken);
+  let removed=0;
+  actor.effects=[{
+    disabled:false,getFlag:(_scope,key)=>key==="kind"?"sap":undefined,
+    delete:async()=>{removed++}
+  },{
+    disabled:false,getFlag:(_scope,key)=>key==="kind"?"vex":key==="targetUuid"?targetToken.document.uuid:undefined,
+    delete:async()=>{removed++}
+  }];
+  const activity={actor,item};
+  const config={subject:activity,rolls:[{options:{}}]};
+  js("onNativePreAttack")(config);
+  assert.equal(config.disadvantage,true,"Sap sets native disadvantage");
+  assert.equal(config.advantage,true,"Vex sets native advantage");
+  assert.equal(config.rolls[0].options.disadvantage,true);
+  assert.equal(config.rolls[0].options.advantage,true);
+  actor.effects=[];
+
+  // Cleave must make one real second weapon roll, followed by a native damage roll.
+  targetToken.document.x=100;targetToken.document.y=0;
+  actor.items=[item];
+  item.system.mastery="cleave";
+  item.system.masteryOptions.push("cleave");
+  selection=nextToken.document.uuid;
+  game.user.targets.clear();game.user.targets.add(targetToken);
+  await js("onNativeAttack")([{options:{mastery:"cleave",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(cleaveAttacks,1,"Cleave invokes a second native attack on the real weapon");
+  assert.equal(cleaveDamageCards.length,1,"Successful Cleave produces a separate native damage card");
+  assert.equal(cleaveDamageCards[0].rolls[0].formula,"1d6[piercing]","Cleave damage consists of weapon dice only");
+  assert.equal(cleaveDamageCards[0].message.type,"damage","Cleave publishes a D&D5e damage message");
+  assert.equal(cleaveDamageCards[0].message.system.targets[0].token,nextToken.document.uuid);
+  assert.equal(extraDamages,0,"Cleave never calls the normal damage activity");
+  await js("onNativeAttack")([{options:{mastery:"cleave",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(cleaveAttacks,1,"Cleave once per turn");
+
+  // Nick can borrow a different mastered Light weapon, with no bonus action.
+  actor.system.traits.weaponProf.mastery.value.push("weapon:sim:dagger");
+  off.system.mastery="nick";
+  item.system.mastery="vex";
+  actor.items=[item,off];
+  selection=off.id;
+  await js("onNativeAttack")([{options:{mastery:"vex",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(extraAttacks,0,"Nick never automatically makes another attack");
+  assert.equal(extraDamages,0,"Nick never automatically rolls damage");
+  assert.ok(messages.at(-1).content.includes("Weapon Mastery: Nick"),"Nick publishes a chat reminder");
+  assert.ok(messages.at(-1).content.includes("Dagger"),"Reminder names a different equipped Light weapon");
+  assert.ok(messages.at(-1).content.includes("normally does not add your ability modifier"),"Reminder explains damage modifier rules");
+  assert.ok(!dialogs.includes("Nick: Light Extra Attack"),"Nick never opens a weapon selection dialog");
+  const nickCount=()=>messages.filter(m=>m.content?.includes("Weapon Mastery: Nick")).length;
+  const sameTurnNick=nickCount();
+  await js("onNativeAttack")([{options:{mastery:"vex",ability:"dex"},total:6,isSuccess:false}],{subject:activity});
+  assert.equal(nickCount(),sameTurnNick,"Nick reminder appears only once per combat turn, including on misses");
+  game.combat.turn++;
+  await js("onNativeAttack")([{options:{mastery:"vex",ability:"dex"},total:6,isSuccess:false}],{subject:activity});
+  assert.equal(nickCount(),sameTurnNick+1,"Nick reminder can appear on the next combat turn");
+  assert.equal(extraAttacks,0,"Nick reminders never roll attacks or damage");
+  game.combat.turn=0;
+  // Player sees Push dialog locally; SocketLib returns GM-confirmed movement.
+  game.user=player;
+  player.targets.clear();player.targets.add(targetToken);
+  item.system.mastery="push";
+  selection=10;
+  targetToken.document.x=100;targetToken.document.y=0;
+  const beforeMoves=moveCalls.length;
+  await js("onNativeAttack")([{options:{mastery:"push",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(dialogs.at(-1),"Push Mastery — Move Target","Attacking player receives Push dialog");
+  assert.equal(moveCalls.length,beforeMoves+1,"Player confirmation performs a real native move");
+  assert.equal(socketCalls.at(-1).name,"resolveMastery","Player goes through SocketLib");
+  assert.equal(socketCalls.at(-1).payload.feet,10,"Selected Push distance passed to GM");
+  assert.equal(moveCalls.at(-1).position.forced,true,"Forced move, not ordinary drag");
+  assert.equal(moveCalls.at(-1).options.constrainOptions.ignoreWalls,false,"Wall collisions respected");
+  assert.equal(moveCalls.at(-1).options.constrainOptions.ignoreTokens,false,"Token collisions respected");
+  assert.equal(targetToken.document.x,300,"Target moved exactly two squares by GM native move");
+  selection=5;
+  moveResult=false;
+  targetToken.document.x=100;
+  const prevWarnings=warnings.length;
+  await js("onNativeAttack")([{options:{mastery:"push",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(targetToken.document.x,100,"Core rejection must not update token coordinates");
+  assert.ok(warnings.length>prevWarnings,"Blocked Push warns the player");
+  assert.equal(socketCalls.at(-1).payload.feet,5,"Player can select 5 ft");
+  moveResult=true;
+  selection=false; // cancellation must not send an operation
+  const callsBeforeCancel=socketCalls.length;
+  await js("onNativeAttack")([{options:{mastery:"push",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(socketCalls.length,callsBeforeCancel,"Cancelling the player dialog issues no GM request");
+  // Cannot forge a trusted SocketLib sender by providing a fake user ID.
+  game.user=gm;
+  const callsBefore=moveCalls.length;
+  const forged=await socketHandlers.resolveMastery.call({socketdata:{userId:"intruder"}},{
+    id:"forgery",userId:"gm",mastery:"push",feet:10,
+    actorUuid:actor.uuid,itemUuid:item.uuid,
+    sourceTokenUuid:mainToken.document.uuid,targetUuid:targetToken.document.uuid
+  });
+  assert.equal(forged,false,"Unowned actor cannot be moved by forged client identity");
+  assert.equal(moveCalls.length,callsBefore,"Forged request never reached movement");
+
+  // Cleave stays on the attacker's own client: it requires no GM socket.
+  game.user=player;
+  player.targets.clear();player.targets.add(targetToken);
+  item.system.mastery="cleave";
+  selection=nextToken.document.uuid;
+  game.combat.round++;
+  const countBefore=socketCalls.length;
+  const attacksBefore=cleaveAttacks;
+  const cardsBefore=cleaveDamageCards.length;
+  await js("onNativeAttack")([{options:{mastery:"cleave",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(dialogs.at(-1),"Cleave: Second Creature","Attacking player receives Cleave dialog");
+  assert.equal(cleaveAttacks,attacksBefore+1,"Player rolls Cleave follow-up locally");
+  assert.equal(cleaveDamageCards.length,cardsBefore+1,"Player receives distinct dice-only Cleave damage card");
+  assert.equal(socketCalls.length,countBefore,"Cleave does not contact GM");
+
+  // A missed second attack MUST NOT create a damage roll.
+  game.combat.round++;
+  cleaveOutcome={isSuccess:false,total:5,isCritical:false};
+  const beforeMiss=cleaveDamageCards.length;
+  await js("onNativeAttack")([{options:{mastery:"cleave",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(cleaveDamageCards.length,beforeMiss,"Missed Cleave attack creates no damage roll");
+
+  // A critical Cleave doubles dice, never adds STR, DEX or the weapon's flat bonus.
+  game.combat.round++;
+  cleaveOutcome={isSuccess:true,total:25,isCritical:true};
+  item.system.damage.base.bonus="999";
+  await js("onNativeAttack")([{options:{mastery:"cleave",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(cleaveDamageCards.at(-1).rolls[0].formula,"2d6[piercing]","Critical Cleave doubles raw weapon dice only");
+  assert.ok(!cleaveDamageCards.at(-1).rolls[0].formula.includes("999"),"No weapon flat modifiers");
+  assert.equal(socketCalls.length,countBefore,"All Cleave rolls remain local to the player");
+  // Regression: free-play attacks happen without any combat turn advancement.
+  // Prior implementation latched "free:Actor.pc:16" forever because
+  // game.time.worldTime stayed static between repeated attacks.
+  game.combat.started=false;
+  game.time.worldTime=100;
+  cleaveOutcome={isSuccess:true,total:20,isCritical:false};
+  item.system.damage.base.bonus="1";
+  selection=nextToken.document.uuid;
+  const freeBefore=cleaveAttacks;
+  const freeCards=cleaveDamageCards.length;
+  for(let n=0;n<3;n++) {
+    await js("onNativeAttack")([{options:{mastery:"cleave",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  }
+  assert.equal(cleaveAttacks,freeBefore+3,"Cleave reopens for three independent attacks outside combat");
+  assert.equal(cleaveDamageCards.length,freeCards+3,"Each out-of-combat Cleave has a separate damage roll");
+  assert.equal(game.time.worldTime,100,"Free-play repeatability does not depend on world time");
+
+  // Nick also uses turn gating: free-play additional Light attacks should not
+  // be permanently disabled because no combat turn or world time advances.
+  actor.system.traits.weaponProf.mastery.value=["weapon:mar:shortsword","weapon:sim:dagger"];
+  actor.items=[item,off];
+  item.system.mastery="vex";
+  selection=off.id;
+  const freeNickBefore=messages.filter(m=>m.content?.includes("Weapon Mastery: Nick")).length;
+  const freeExtraAttacksBefore=extraAttacks;
+  for(let n=0;n<2;n++) {
+    await js("onNativeAttack")([{options:{mastery:"vex",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  }
+  const freeNickAfter=messages.filter(m=>m.content?.includes("Weapon Mastery: Nick")).length;
+  assert.equal(freeNickAfter,freeNickBefore+2,"Nick posts a reminder on independent out-of-combat attacks");
+  assert.equal(extraAttacks,freeExtraAttacksBefore,"Repeated reminders never automate attacks");
+  actor.items=[item];
+  item.system.mastery="cleave";
+  selection=nextToken.document.uuid;
+
+  // A running encounter continues to enforce once-per-turn use.
+  game.combat.started=true;
+  game.combat.round=25;
+  game.combat.turn=0;
+  const encounterBefore=cleaveAttacks;
+  for(let n=0;n<3;n++) {
+    await js("onNativeAttack")([{options:{mastery:"cleave",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  }
+  assert.equal(cleaveAttacks,encounterBefore+1,"Cleave limited to one extra attack in the same combat turn");
+  game.combat.turn=1; // Includes off-turn reaction attacks (once per *turn*).
+  await js("onNativeAttack")([{options:{mastery:"cleave",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(cleaveAttacks,encounterBefore+2,"New combat turn permits Cleave again");
+  game.combat.round=26;game.combat.turn=0;
+  await js("onNativeAttack")([{options:{mastery:"cleave",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(cleaveAttacks,encounterBefore+3,"Next round permits Cleave again");
+
+  // A combat belonging to another actor should not latch free-play attacks.
+  game.combat.combatants=[{actor:{id:"someone-else",uuid:"Actor.other"}}];
+  const outsiderBefore=cleaveAttacks;
+  await js("onNativeAttack")([{options:{mastery:"cleave",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  await js("onNativeAttack")([{options:{mastery:"cleave",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(cleaveAttacks,outsiderBefore+2,"Non-participant is not incorrectly locked by somebody else's combat");
+  game.combat.combatants=[{actor}];
+  game.combat.started=false;
+
+  // Smart 5e owns generic damage prompts; mastery waits for that dialog.
+  let smartCalls=0,smartCompleted=false;
+  game.qkSmart5e={promptAttackDamage:async()=>{smartCalls++;await Promise.resolve();smartCompleted=true;return true;}};
+  actor.system.traits.weaponProf.mastery.value=[];
+  item.system.mastery="vex";
+  const normalActivity={actor,item,type:"attack",damage:{parts:[{number:1,denomination:6}]},rollDamage:async()=>{}};
+  game.user=player;
+  player.targets.clear();player.targets.add(targetToken);
+  const hitRoll={isCritical:false,total:19,options:{ability:"dex",attackMode:"melee",target:15}};
+  await js("onNativeAttackCompleted")([hitRoll],{subject:normalActivity});
+  assert.equal(smartCalls,1,"Damage dialogue is delegated to Smart 5e, not implemented in Weapon Mastery");
+  assert.equal(smartCompleted,true,"Smart 5e dialog completes before mastery effects");
+  await js("onNativeAttackCompleted")([hitRoll],{subject:{...normalActivity,item:{...item,type:"spell"}}});
+  assert.equal(smartCalls,1,"Non-weapon attacks belong to Smart 5e directly, without duplicate delegation");
+  js("pendingAttacks.add('Actor.pc')");
+  await js("onNativeAttackCompleted")([hitRoll],{subject:normalActivity});
+  js("pendingAttacks.delete('Actor.pc')");
+  assert.equal(smartCalls,1,"Cleave/Nick secondary attacks are not delegated again");
+  delete game.qkSmart5e;
+  await js("onNativeAttackCompleted")([hitRoll],{subject:normalActivity});
+  assert.equal(smartCalls,1,"Weapon Mastery still runs when Smart 5e is not installed");
+  console.log("QuestKernel core: Push, Cleave and optional Smart 5e damage-dialog delegation validated");
+}
+run().catch(err=>{console.error(err);process.exitCode=1});
