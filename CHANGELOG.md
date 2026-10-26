@@ -1,5 +1,17 @@
 # Kernel's Weapon Mastery — Changelog
 
+## 3.0.1-dev.1 — Nick reminder not appearing (development patch)
+
+- Fixed a Nick reminder that was silently suppressed if the actor had not pre-equipped another eligible Light weapon.
+- Nick now posts on the attacker's successful or missed roll with a mastered Nick weapon, even with no target or alternate equipped weapon; it explains that another Light weapon must be used for the extra attack.
+- Nick's reminder posts **before** Smart 5e's optional native damage dialog; the reminder no longer depends on the player completing that damage dialog.
+- Corrected equipped-weapon enumeration for Foundry `Collection` objects.
+- Nick remains reminder-only: no weapon picker, automatic attack, damage roll or action consumption.
+- Added regression coverage for the exact no-second-weapon scenario, pre-damage message ordering, and no duplicate messages.
+- **Not publicly released:** pending live Foundry verification. `main` / public `v3.0.0` remain unchanged.
+
+
+
 ## 3.0.0 — Standalone native combat release (26 October 2026)
 
 - **Removed Midi-QOL completely**: all eight mastery handlers use D&D5e 6 and Foundry v14 native attack rolls, damage cards, saves, Active Effects and movement.

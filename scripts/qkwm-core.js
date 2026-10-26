@@ -2,7 +2,7 @@
  * No external combat automation library. */
 const QKWM = globalThis.KernelsWeaponMastery = globalThis.KernelsWeaponMastery ?? {};
 QKWM.ID = "kernels-weapon-mastery";
-QKWM.VERSION = "3.0.0";
+QKWM.VERSION = "3.0.1-dev.1";
 QKWM.SOCKET = "module.kernels-weapon-mastery";
 QKWM.MASTERIES = new Set(["cleave", "graze", "nick", "push", "sap", "slow", "topple", "vex"]);
 QKWM.PHB_WEAPON_MASTERIES = Object.freeze({
@@ -410,11 +410,36 @@ function otherCleaveTargets(ctx,first) {
     dist(first,t)<=5.1 && dist(ctx.token,t)<=reach(ctx.item)+0.1);
 }
 function light(item) { return item?.type==="weapon"&&hasProperty(item,"lgt")&&Number(item.system?.quantity??1)>0; }
+function equippedWeapons(actor) {
+  // Foundry actor.items is a Collection; always iterate its document values.
+  const items=actor?.items;
+  return items?.contents ?? (typeof items?.values==="function" ? [...items.values()] : [...(items??[])]);
+}
 function nickOffhands(ctx) {
   if(!light(ctx.item))return [];
-  return [...(ctx.actor.items??[])].filter(item=>
-    item.id!==ctx.item.id&&item.system?.equipped&&light(item) &&
-    [...(item.system?.activities?.values?.()??[])].some(a=>a.type==="attack"));
+  return equippedWeapons(ctx.actor).filter(item=>
+    item.id!==ctx.item.id && light(item) && item.system?.equipped!==false
+  );
+}
+/** Nick is a reminder: do not require the player to pre-equip a second weapon
+ * merely to tell them how the Nick/Light extra attack is performed.
+ */
+async function maybePostNickReminder(ctx, roll) {
+  if(!ctx?.actor || !ctx.item || !light(ctx.item))return false;
+  const mastery=masteryFor(ctx.item,roll);
+  const ownsNick=mastery==="nick" && allowed(ctx.actor,ctx.item,"nick");
+  const alternatives=nickOffhands(ctx);
+  const masteredNickAlternative=alternatives.filter(i=>
+    masteryFor(i)==="nick" && allowed(ctx.actor,i,"nick")
+  );
+  if(!ownsNick && !masteredNickAlternative.length)return false;
+  if(usedThisTurn(ctx.actor,"nick"))return false;
+  const combat=game.combat;
+  if(combat?.started && combat.combatant?.actor?.uuid!==ctx.actor.uuid)return false;
+  const choices=ownsNick?alternatives:masteredNickAlternative;
+  await postNickReminder(ctx.actor,choices);
+  once(ctx.actor,"nick"); // Restricts reminders, never consumes an attack.
+  return true;
 }
 
 function knownHit(roll,target) {
@@ -436,15 +461,24 @@ async function onNativeAttackCompleted(rolls,data) {
   if(activity?.item?.type!=="weapon")return;
   if(!actor || !rolls?.length || (!actor.isOwner&&!game.user.isGM))return;
   if(pendingAttacks.has(actor.uuid))return;
+  // Nick is an attack-timing reminder, not a damage result. Display it
+  // immediately after the attack, BEFORE the normal damage configuration.
+  const nickCtx=pending.get(activity)??attackContext(activity);
+  let nickHandled=false;
+  try {
+    nickHandled=await maybePostNickReminder(nickCtx,rolls[0]);
+  }catch(error) {
+    console.error("QKWM | Nick chat reminder failed",error);
+    ui.notifications?.warn?.("Weapon Mastery: Nick reminder could not be posted.");
+  }
   // Generic attack -> damage chaining belongs to Smart 5e Automation.
-  // Wait for the player's normal damage dialog before mastery decisions.
   try {
     await game.qkSmart5e?.promptAttackDamage?.(rolls,data);
   } catch(error) {
     console.error("QKWM | Smart 5e damage prompt failed",error);
     ui.notifications?.warn?.("Could not open the normal Damage dialog; use Damage in chat.");
   }
-  await onNativeAttack(rolls,data);
+  await onNativeAttack(rolls,data,{nickHandled});
 }
 function onNativePreAttack(config) {
   const ctx=attackContext(config?.subject);
@@ -468,7 +502,7 @@ function onNativePreAttack(config) {
     }
   }
 }
-async function onNativeAttack(rolls,data) {
+async function onNativeAttack(rolls,data,{nickHandled=false}={}) {
   const activity=data?.subject;
   const ctx=pending.get(activity)??attackContext(activity);
   pending.delete(activity);
@@ -487,22 +521,9 @@ async function onNativeAttack(rolls,data) {
   if(!eligible&&mastery&&setting("blockedMasteryWarning",true)) {
     debug("Mastery not selected",ctx.actor.name,ctx.item.name,mastery);
   }
-  // Nick is a rules reminder, NOT an automated weapon selection or attack.
-  // The qualifying Light extra attack can be made with a different weapon
-  // that has Nick, or by attacking with the Nick weapon first.
-  const offhands=nickOffhands(ctx);
-  const nickOptions=offhands.filter(i=>masteryFor(i)==="nick"&&allowed(ctx.actor,i,"nick"));
-  const nickEligible=light(ctx.item) && (
-    (mastery==="nick" && eligible && offhands.length>0) || nickOptions.length>0
-  );
-  if(nickEligible && !usedThisTurn(ctx.actor,"nick")
-    && (!game.combat?.started || game.combat?.combatant?.actor?.uuid===ctx.actor.uuid)) {
-    const alternatives=mastery==="nick"&&eligible?offhands:nickOptions;
-    if(alternatives.length) {
-      await postNickReminder(ctx.actor,alternatives);
-      once(ctx.actor,"nick"); // Reminder only; does not consume the in-game attack.
-    }
-  }
+  // Direct attack resolution can also be invoked independently in tests.
+  // The normal postRollAttack hook already posted Nick before damage.
+  if(!nickHandled)await maybePostNickReminder(ctx,roll);
   if(!eligible) return;
   if(!selectedTarget && setting("showNoTargetWarning",true)) {
     ui.notifications?.warn?.("Select one creature before rolling a weapon attack to resolve mastery effects.");

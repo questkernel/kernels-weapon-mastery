@@ -384,6 +384,48 @@ async function run(){
   delete game.qkSmart5e;
   await js("onNativeAttackCompleted")([hitRoll],{subject:normalActivity});
   assert.equal(smartCalls,1,"Weapon Mastery still runs when Smart 5e is not installed");
-  console.log("QuestKernel core: Push, Cleave and optional Smart 5e damage-dialog delegation validated");
+
+  // Live failure regression: a single mastered Nick weapon posts a reminder
+  // even when no OTHER Light weapon has been equipped yet. The card must appear
+  // before Smart 5e's separate damage-dialog request completes.
+  actor.system.traits.weaponProf.mastery.value=["weapon:sim:dagger"];
+  const nickWeapon={...item,id:"nickOnly",name:"Dagger of Nick",
+    system:{...item.system,
+      type:{baseItem:"dagger"},identifier:"dagger",mastery:"nick",
+      equipped:true,properties:new Set(["lgt"])
+    }};
+  actor.items=new Map([[nickWeapon.id,nickWeapon]]);
+  const nickActivity={...normalActivity,item:nickWeapon};
+  player.targets.clear();
+  let finishDamagePrompt;
+  let damagePromptStarted=0;
+  game.qkSmart5e={promptAttackDamage:async()=>{
+    damagePromptStarted++;
+    return new Promise(resolve=>{finishDamagePrompt=resolve;});
+  }};
+  const beforeNick=messages.filter(m=>m.content?.includes("Weapon Mastery: Nick")).length;
+  const nickRoll={total:5,isCritical:false,options:{mastery:"nick"}};
+  const complete=js("onNativeAttackCompleted")([nickRoll],{subject:nickActivity});
+  for(let i=0;i<12&&!damagePromptStarted;i++) await Promise.resolve();
+  const afterNick=messages.filter(m=>m.content?.includes("Weapon Mastery: Nick")).length;
+  assert.equal(afterNick,beforeNick+1,"Nick posts a chat reminder with NO other equipped Light weapon");
+  assert.ok(messages.at(-1).content.includes("Choose a different Light weapon"),
+    "Nick reminder tells the player to choose another Light weapon manually");
+  assert.ok(!dialogs.includes("Nick: Light Extra Attack"),"Nick never asks the user to select an attack weapon");
+  assert.equal(extraAttacks,freeExtraAttacksBefore,"Reminder must never roll another attack");
+  assert.equal(damagePromptStarted,1,"The regular damage prompt still follows the Nick reminder");
+  finishDamagePrompt(true);
+  await complete;
+  assert.equal(messages.filter(m=>m.content?.includes("Weapon Mastery: Nick")).length,afterNick,
+    "Nick is not duplicated after normal damage dialog");
+
+  // Calling Nick with no selected target or without any configured damage
+  // is still a valid reminder: it describes the Light-attack timing, not a hit.
+  delete game.qkSmart5e;
+  await js("onNativeAttackCompleted")([nickRoll],{subject:nickActivity});
+  assert.equal(messages.filter(m=>m.content?.includes("Weapon Mastery: Nick")).length,afterNick+1,
+    "Nick continues to post on separate free-play attacks with no target");
+
+  console.log("QuestKernel core: native mastery flows and pre-damage Nick reminder validated");
 }
 run().catch(err=>{console.error(err);process.exitCode=1});
