@@ -2,7 +2,7 @@
  * No external combat automation library. */
 const QKWM = globalThis.KernelsWeaponMastery = globalThis.KernelsWeaponMastery ?? {};
 QKWM.ID = "kernels-weapon-mastery";
-QKWM.VERSION = "3.0.0-dev.4";
+QKWM.VERSION = "3.0.0-dev.5";
 QKWM.SOCKET = "module.kernels-weapon-mastery";
 QKWM.MASTERIES = new Set(["cleave", "graze", "nick", "push", "sap", "slow", "topple", "vex"]);
 QKWM.PHB_WEAPON_MASTERIES = Object.freeze({
@@ -17,7 +17,6 @@ QKWM.PHB_WEAPON_MASTERIES = Object.freeze({
   heavycrossbow:"push", longbow:"slow", net:"slow"
 });
 const pending = new WeakMap();
-const nativeContexts = new WeakMap();
 const pendingAttacks = new Set();
 const processed = new Set();
 let masterySocket = null;
@@ -325,7 +324,7 @@ async function rollExtra(ctx,weapon,token,roll,{noAbilityDamage=true}={}) {
       .find(a=>a.type==="attack"&&typeof a.rollAttack==="function");
     if(!activity){warn("The second weapon has no native Attack activity.");return false;}
     await token.setTarget(true,{releaseOthers:true,user:game.user});
-    const dice=await activity.rollAttack({}, {configure:false});
+    const dice=await activity.rollAttack({rolls:[{options:{qkSmart5eSkipDamagePrompt:true}}]}, {configure:false});
     if(dice?.length && success(dice[0],token)) await activity.rollDamage({}, {configure:false});
     return !!dice?.length;
   }finally{
@@ -387,7 +386,7 @@ async function rollCleave(ctx,target) {
   try {
     await target.setTarget(true,{releaseOthers:true,user:game.user});
     // This is the second attack roll, in addition to the original successful hit.
-    const attacks=await activity.rollAttack({}, {configure:false});
+    const attacks=await activity.rollAttack({rolls:[{options:{qkSmart5eSkipDamagePrompt:true}}]}, {configure:false});
     if(!attacks?.length)return false;
     // The second target only takes damage if its own attack roll hits.
     if(!success(attacks[0],target))return true;
@@ -415,12 +414,6 @@ function nickOffhands(ctx) {
     [...(item.system?.activities?.values?.()??[])].some(a=>a.type==="attack"));
 }
 
-function nativeAttackContext(activity) {
-  const actor=activity?.actor ?? activity?.item?.parent;
-  const item=activity?.item;
-  if(!actor || !item || typeof activity?.rollDamage!=="function")return null;
-  return {actor,item,activity,targets:[...(game.user?.targets??[])]};
-}
 function knownHit(roll,target) {
   if(!roll)return null;
   if(roll.isCritical===true)return true;
@@ -432,63 +425,25 @@ function knownHit(roll,target) {
   if(!Number.isFinite(ac))return null;
   return Number(roll.total)>=ac;
 }
-function activityHasDamage(activity) {
-  if((activity.damage?.parts?.length??0)>0)return true;
-  const base=activity.item?.system?.damage?.base;
-  return Number(base?.number??0)>0 || !!base?.custom?.formula || !!base?.bonus;
-}
-/**
- * D&D5e normally requires a second click on the damage chat button.
- * Native QuestKernel mode opens that same D&D5e damage dialog as soon as
- * the attack roll completes. It does not auto-apply HP damage.
- */
-async function promptNativeDamage(rolls,data,context) {
-  if(!setting("promptDamageAfterAttack",true))return false;
-  const activity=data?.subject;
-  if(typeof activity?.rollDamage!=="function" || !activityHasDamage(activity))return false;
-  const roll=rolls?.[0];
-  if(!roll)return false;
-  const targets=context?.targets??[...(game.user?.targets??[])];
-  const target=targets.length===1?targets[0]:null;
-  // If neither AC nor a selected target is available, still show the damage
-  // dialog so players can roll pending GM hit adjudication; don't suppress it.
-  const hit=knownHit(roll,target);
-  if(hit===false)return false;
-  const ammoId=roll.options?.ammunition;
-  const ammunition=ammoId?activity.actor?.items?.get?.(ammoId)??null:null;
-  const config={
-    ...(ammunition?{ammunition}:{}),
-    isCritical:roll.isCritical===true,
-    ...(roll.options?.ability?{ability:roll.options.ability}:{}),
-    ...(roll.options?.attackMode?{attackMode:roll.options.attackMode}:{})
-  };
-  const dialog={
-    configure:true,
-    ...(config.isCritical?{options:{defaultButton:"critical"}}:{})
-  };
-  await activity.rollDamage(config,dialog);
-  return true;
-}
 async function onNativeAttackCompleted(rolls,data) {
   const activity=data?.subject;
   const actor=activity?.actor??activity?.item?.parent;
+  // Smart 5e handles spell and non-weapon attacks directly; only weapons
+  // require Weapon Mastery to coordinate the native damage/mastery dialogs.
+  if(activity?.item?.type!=="weapon")return;
   if(!actor || !rolls?.length || (!actor.isOwner&&!game.user.isGM))return;
-  // Cleave/Nick already own their follow-up attack and damage behaviour.
   if(pendingAttacks.has(actor.uuid))return;
-  const context=nativeContexts.get(activity)??nativeAttackContext(activity);
-  nativeContexts.delete(activity);
-  // Finish the normal attack's own damage dialog before mastery choice dialogs.
+  // Generic attack -> damage chaining belongs to Smart 5e Automation.
+  // Wait for the player's normal damage dialog before mastery decisions.
   try {
-    await promptNativeDamage(rolls,data,context);
-  }catch(error){
-    console.error("QKWM | Native damage prompt failed",error);
-    ui.notifications?.warn?.("Weapon Mastery: could not open the core damage dialog; use the Damage button in chat.");
+    await game.qkSmart5e?.promptAttackDamage?.(rolls,data);
+  } catch(error) {
+    console.error("QKWM | Smart 5e damage prompt failed",error);
+    ui.notifications?.warn?.("Could not open the normal Damage dialog; use Damage in chat.");
   }
   await onNativeAttack(rolls,data);
 }
 function onNativePreAttack(config) {
-  const nativeCtx=nativeAttackContext(config?.subject);
-  if(nativeCtx && !pendingAttacks.has(nativeCtx.actor.uuid)) nativeContexts.set(config.subject,nativeCtx);
   const ctx=attackContext(config?.subject);
   if(!ctx || pendingAttacks.has(ctx.actor.uuid)) return;
   pending.set(ctx.activity,ctx);
@@ -603,7 +558,6 @@ function registerSettings() {
     hint,scope:"world",config:true,type,default:defaultValue,...(choices?{choices}:{})
   });
   world("npcWeaponMastery",Boolean,false,"Grant appropriate weapon mastery effects to NPCs automatically.");
-  world("promptDamageAfterAttack",Boolean,true,"After an attack roll, show the native D&D5e damage dialog on a hit (or when the result cannot be determined). Skip confirmed misses. Does not apply HP automatically.");
   world("hideNpcInfoFromPlayers",Boolean,true,"Use anonymous creature labels in player-facing mastery messages.");
   world("gmDetailWhispers",Boolean,true,"Reserved for additional GM-only combat notes.");
   world("publicCardMode",String,"brief","Show short mastery results.",{brief:"Brief cards",off:"Off"});

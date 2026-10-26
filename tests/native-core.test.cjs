@@ -293,46 +293,27 @@ async function run(){
   assert.equal(cleaveDamageCards.at(-1).rolls[0].formula,"2d6[piercing]","Critical Cleave doubles raw weapon dice only");
   assert.ok(!cleaveDamageCards.at(-1).rolls[0].formula.includes("999"),"No weapon flat modifiers");
   assert.equal(socketCalls.length,countBefore,"All Cleave rolls remain local to the player");
-  // Player's normal attack roll chains to D&D5e's original damage dialog.
-  const normalDamageCalls=[];
+  // Smart 5e owns generic damage prompts; mastery waits for that dialog.
+  let smartCalls=0,smartCompleted=false;
+  game.qkSmart5e={promptAttackDamage:async()=>{smartCalls++;await Promise.resolve();smartCompleted=true;return true;}};
   actor.system.traits.weaponProf.mastery.value=[];
   item.system.mastery="vex";
-  const normalActivity={
-    actor,item,
-    damage:{parts:[{number:1,denomination:6}]},
-    async rollDamage(config,dialog){normalDamageCalls.push({config,dialog});return [{total:6}]}
-  };
+  const normalActivity={actor,item,type:"attack",damage:{parts:[{number:1,denomination:6}]},rollDamage:async()=>{}};
   game.user=player;
   player.targets.clear();player.targets.add(targetToken);
-  selection=null;
-  settings.promptDamageAfterAttack=true;
-  const hitRoll={isCritical:false,isFumble:false,total:19,options:{ability:"dex",attackMode:"melee",target:15}};
-  js("onNativePreAttack")({subject:normalActivity,rolls:[{options:{}}]});
+  const hitRoll={isCritical:false,total:19,options:{ability:"dex",attackMode:"melee",target:15}};
   await js("onNativeAttackCompleted")([hitRoll],{subject:normalActivity});
-  assert.equal(normalDamageCalls.length,1,"Hit opens the native D&D5e damage dialog");
-  assert.equal(normalDamageCalls[0].dialog.configure,true,"Native D&D5e damage configuration dialog shown");
-  assert.equal(normalDamageCalls[0].config.ability,"dex");
-  assert.equal(normalDamageCalls[0].config.attackMode,"melee");
-  const missRoll={total:8,isCritical:false,options:{ability:"dex",attackMode:"melee",target:15}};
-  await js("onNativeAttackCompleted")([missRoll],{subject:normalActivity});
-  assert.equal(normalDamageCalls.length,1,"Known miss does not open damage prompt");
-  const criticalRoll={total:25,isCritical:true,options:{ability:"dex",target:15}};
-  await js("onNativeAttackCompleted")([criticalRoll],{subject:normalActivity});
-  assert.equal(normalDamageCalls.length,2,"Critical hit opens damage prompt");
-  assert.equal(normalDamageCalls[1].config.isCritical,true,"Crit passed into original D&D5e damage roll");
-  assert.equal(normalDamageCalls[1].dialog.options.defaultButton,"critical");
-  // When AC is unavailable, still offer player the damage dialog for GM adjudication.
-  player.targets.clear();
-  await js("onNativeAttackCompleted")([{total:15,options:{}}],{subject:normalActivity});
-  assert.equal(normalDamageCalls.length,3,"No visible AC still offers damage dialog");
-  settings.promptDamageAfterAttack=false;
-  await js("onNativeAttackCompleted")([hitRoll],{subject:normalActivity});
-  assert.equal(normalDamageCalls.length,3,"World setting disables automatic prompt");
-  settings.promptDamageAfterAttack=true;
+  assert.equal(smartCalls,1,"Damage dialogue is delegated to Smart 5e, not implemented in Weapon Mastery");
+  assert.equal(smartCompleted,true,"Smart 5e dialog completes before mastery effects");
+  await js("onNativeAttackCompleted")([hitRoll],{subject:{...normalActivity,item:{...item,type:"spell"}}});
+  assert.equal(smartCalls,1,"Non-weapon attacks belong to Smart 5e directly, without duplicate delegation");
   js("pendingAttacks.add('Actor.pc')");
   await js("onNativeAttackCompleted")([hitRoll],{subject:normalActivity});
   js("pendingAttacks.delete('Actor.pc')");
-  assert.equal(normalDamageCalls.length,3,"Cleave/Nick secondary attacks do not trigger a second normal damage prompt");
-  console.log("QuestKernel core: Push, Cleave and native attack-to-damage dialog chain validated");
+  assert.equal(smartCalls,1,"Cleave/Nick secondary attacks are not delegated again");
+  delete game.qkSmart5e;
+  await js("onNativeAttackCompleted")([hitRoll],{subject:normalActivity});
+  assert.equal(smartCalls,1,"Weapon Mastery still runs when Smart 5e is not installed");
+  console.log("QuestKernel core: Push, Cleave and optional Smart 5e damage-dialog delegation validated");
 }
 run().catch(err=>{console.error(err);process.exitCode=1});

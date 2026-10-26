@@ -4,15 +4,15 @@ Standalone implementation of the **eight 2024 D&D 5e Weapon Masteries** for **Fo
 
 ## Development status
 
-**3.0.0-dev.4 — isolated development branch `feature/questkernel-native-core`.** This is a native engine rewrite; not a tested production release. Keep your existing published version until live combat passes.
+**3.0.0-dev.5 — isolated development branch `feature/questkernel-native-core`.** This is a native engine rewrite; not a tested production release. Keep your existing published version until live combat passes.
 
 The module uses the stock system's `dnd5e.preRollAttack` and `dnd5e.rollAttack` events, native `ActiveEffect` documents, native D&D5e saving throws, weapon activities and damage rolls, and SocketLib's verified caller identity for permissions. All secondary attacks use the D&D5e attack/damage activities.
 
-## Native attack → damage prompt (D&D5e 6)
+## Native attack-to-damage dialog is provided by Smart 5e Automation
 
-This build uses the **D&D5e 6.0.6** `dnd5e.preRollAttack` and `dnd5e.postRollAttack` hooks. The normal D&D5e attack dialog remains unchanged. After a confirmed hit, the module opens the **native D&D5e Damage dialog** on the attacking player\'s client, preserving ability, attack mode, ammunition and critical-roll configuration. Confirmed misses do not open a damage dialog; when the target AC cannot be determined, a damage dialog is still offered for GM adjudication. No external combat automation engine is involved, and damage is not auto-applied to target HP.
+The independent **QuestKernel Smart 5e Automation** module (0.3.15-dev.1+) owns the generic attack-to-damage dialog. Weapon Mastery waits for its optional damage dialog before opening mastery decisions; with Smart 5e disabled, D&D5e's usual chat-card Damage button remains available.
 
-The world setting **Prompt Damage After Attack** is enabled by default and can be disabled without affecting masteries. The separate Cleave attack is excluded from the normal damage prompt and still produces its own dice-only damage card.
+The setting **Open Damage Dialog After Attack** lives exclusively in Smart 5e, enabled by default. Cleave's second attack uses its own separate dice-only damage card, without a duplicate normal damage popup. Weapon Mastery has no hard Smart 5e dependency.
 
 ## Masteries
 

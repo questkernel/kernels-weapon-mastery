@@ -1,5 +1,14 @@
 # Kernel's Weapon Mastery — Changelog
 
+## 3.0.0-dev.5 — Move general damage dialog chaining into Smart 5e
+
+- Remove Weapon Mastery's duplicate attack-to-damage popup implementation and related world setting.
+- Optionally await Smart 5e Automation's generic native damage dialog before showing Cleave/Push and other mastery decisions.
+- Cleave and Nick mark their own secondary attack rolls to suppress generic duplicate damage prompts.
+- Keep all eight native mastery rules and SocketLib-authorized NPC changes independent of Smart 5e.
+- Update regression suite for optional delegation and secondary-attack suppression.
+
+
 ## 3.0.0-dev.4 — Native attack-to-damage workflow for D&D5e 6.0.6
 
 - Verified active Foundry v14 D&D5e system is on `D:\Foundryvtt_node24\Data` (6.0.6), not the older 5.3.3 installation on `C:` or Node22.
