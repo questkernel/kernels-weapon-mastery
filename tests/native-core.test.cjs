@@ -86,7 +86,7 @@ actor.getActiveTokens=()=>[mainToken];
 const game={
   user:{...gm,targets:new Set()},users,system:{id:"dnd5e",version:"6.0.6"},
   settings:{get:(_id,name)=>settings[name],register:()=>{}},
-  time:{worldTime:100},combat:{id:"c",round:1,turn:0,started:true,combatant:{actor}},
+  time:{worldTime:100},combat:{id:"c",round:1,turn:0,started:true,combatant:{actor},combatants:[{actor}]},
   socket:{on(){},emit(){}}
 };
 const context={
@@ -293,6 +293,63 @@ async function run(){
   assert.equal(cleaveDamageCards.at(-1).rolls[0].formula,"2d6[piercing]","Critical Cleave doubles raw weapon dice only");
   assert.ok(!cleaveDamageCards.at(-1).rolls[0].formula.includes("999"),"No weapon flat modifiers");
   assert.equal(socketCalls.length,countBefore,"All Cleave rolls remain local to the player");
+  // Regression: free-play attacks happen without any combat turn advancement.
+  // Prior implementation latched "free:Actor.pc:16" forever because
+  // game.time.worldTime stayed static between repeated attacks.
+  game.combat.started=false;
+  game.time.worldTime=100;
+  cleaveOutcome={isSuccess:true,total:20,isCritical:false};
+  item.system.damage.base.bonus="1";
+  selection=nextToken.document.uuid;
+  const freeBefore=cleaveAttacks;
+  const freeCards=cleaveDamageCards.length;
+  for(let n=0;n<3;n++) {
+    await js("onNativeAttack")([{options:{mastery:"cleave",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  }
+  assert.equal(cleaveAttacks,freeBefore+3,"Cleave reopens for three independent attacks outside combat");
+  assert.equal(cleaveDamageCards.length,freeCards+3,"Each out-of-combat Cleave has a separate damage roll");
+  assert.equal(game.time.worldTime,100,"Free-play repeatability does not depend on world time");
+
+  // Nick also uses turn gating: free-play additional Light attacks should not
+  // be permanently disabled because no combat turn or world time advances.
+  actor.system.traits.weaponProf.mastery.value=["weapon:mar:shortsword","weapon:sim:dagger"];
+  actor.items=[item,off];
+  item.system.mastery="vex";
+  selection=off.id;
+  const freeNickBefore=extraAttacks;
+  for(let n=0;n<2;n++) {
+    await js("onNativeAttack")([{options:{mastery:"vex",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  }
+  assert.equal(extraAttacks,freeNickBefore+2,"Nick can trigger on separate attacks outside combat");
+  actor.items=[item];
+  item.system.mastery="cleave";
+  selection=nextToken.document.uuid;
+
+  // A running encounter continues to enforce once-per-turn use.
+  game.combat.started=true;
+  game.combat.round=25;
+  game.combat.turn=0;
+  const encounterBefore=cleaveAttacks;
+  for(let n=0;n<3;n++) {
+    await js("onNativeAttack")([{options:{mastery:"cleave",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  }
+  assert.equal(cleaveAttacks,encounterBefore+1,"Cleave limited to one extra attack in the same combat turn");
+  game.combat.turn=1; // Includes off-turn reaction attacks (once per *turn*).
+  await js("onNativeAttack")([{options:{mastery:"cleave",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(cleaveAttacks,encounterBefore+2,"New combat turn permits Cleave again");
+  game.combat.round=26;game.combat.turn=0;
+  await js("onNativeAttack")([{options:{mastery:"cleave",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(cleaveAttacks,encounterBefore+3,"Next round permits Cleave again");
+
+  // A combat belonging to another actor should not latch free-play attacks.
+  game.combat.combatants=[{actor:{id:"someone-else",uuid:"Actor.other"}}];
+  const outsiderBefore=cleaveAttacks;
+  await js("onNativeAttack")([{options:{mastery:"cleave",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  await js("onNativeAttack")([{options:{mastery:"cleave",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(cleaveAttacks,outsiderBefore+2,"Non-participant is not incorrectly locked by somebody else's combat");
+  game.combat.combatants=[{actor}];
+  game.combat.started=false;
+
   // Smart 5e owns generic damage prompts; mastery waits for that dialog.
   let smartCalls=0,smartCompleted=false;
   game.qkSmart5e={promptAttackDamage:async()=>{smartCalls++;await Promise.resolve();smartCompleted=true;return true;}};

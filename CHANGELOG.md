@@ -1,5 +1,15 @@
 # Kernel's Weapon Mastery — Changelog
 
+## 3.0.0-dev.6 — Cleave/Nick repeat correctly outside combat
+
+- Fixed free-play mastery tracking: `game.time.worldTime` does not advance for each attack, so the former free-play turn key permanently blocked repeated Cleave attempts.
+- Cleave and Nick now impose once-per-turn restrictions **only when the actor participates in an active combat encounter**. Outside combat, each independent qualifying attack can trigger the mastery.
+- In combat, Cleave remains limited to one use per encounter turn, including reactions, and resets when the round/turn changes.
+- Regression tests cover three consecutive free-play Cleaves with world time unchanged, repeated free-play Nick attacks, same-turn combat blocking, new turns/rounds and unrelated combats.
+- Existing Cleave secondary dice-only damage and SocketLib handling are unchanged.
+
+
+
 ## 3.0.0-dev.5 — Move general damage dialog chaining into Smart 5e
 
 - Remove Weapon Mastery's duplicate attack-to-damage popup implementation and related world setting.

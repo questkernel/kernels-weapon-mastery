@@ -2,7 +2,7 @@
  * No external combat automation library. */
 const QKWM = globalThis.KernelsWeaponMastery = globalThis.KernelsWeaponMastery ?? {};
 QKWM.ID = "kernels-weapon-mastery";
-QKWM.VERSION = "3.0.0-dev.5";
+QKWM.VERSION = "3.0.0-dev.6";
 QKWM.SOCKET = "module.kernels-weapon-mastery";
 QKWM.MASTERIES = new Set(["cleave", "graze", "nick", "push", "sap", "slow", "topple", "vex"]);
 QKWM.PHB_WEAPON_MASTERIES = Object.freeze({
@@ -105,13 +105,29 @@ function detailCard(actor, mastery, message) {
     content: `<p class="qkwm-card"><strong>Weapon Mastery: ${safe(mastery[0].toUpperCase()+mastery.slice(1))}</strong> — ${safe(message)}</p>`
   });
 }
+/**
+ * There is no reliable "turn" outside an active encounter. World time can
+ * remain unchanged across many free-play attacks, so never latch a mastery
+ * against game.time.worldTime. In combat, reactions and held actions share
+ * the actual encounter's round/turn identifier.
+ */
 function turnKey(actor) {
   const combat=game.combat;
-  return combat?.started ? `${combat.id}:${combat.round}:${combat.turn}:${actor.uuid}`
-    : `free:${actor.uuid}:${Math.floor(Number(game.time?.worldTime ?? 0)/6)}`;
+  if (!combat?.started) return null;
+  const participant=[...(combat.combatants??[])].some(c =>
+    c.actor?.uuid===actor.uuid || (c.actorId===actor.id && !!actor.id)
+  );
+  if (!participant) return null;
+  return `${combat.id}:${combat.round}:${combat.turn}:${actor.uuid}`;
+}
+function usedThisTurn(actor,mastery) {
+  const key=turnKey(actor);
+  return key ? guarded.has(`${key}:${mastery}`) : false;
 }
 function once(actor,mastery) {
-  const key=`${turnKey(actor)}:${mastery}`;
+  const turn=turnKey(actor);
+  if (!turn) return true; // Each free-play attack is independently eligible.
+  const key=`${turn}:${mastery}`;
   if(guarded.has(key)) return false;
   guarded.add(key);
   if(guarded.size>600) guarded.clear();
@@ -490,7 +506,7 @@ async function onNativeAttack(rolls,data) {
   const nickEligible=(mastery==="nick"&&eligible&&offhands.length) || nickOptions.length>0;
   if(nickEligible&&!pendingAttacks.has(ctx.actor.uuid)) {
     const weapons=mastery==="nick"&&eligible?offhands:nickOptions;
-    if(weapons.length&&game.combat?.combatant?.actor?.uuid===ctx.actor.uuid&&!guarded.has(`${turnKey(ctx.actor)}:nick`)) {
+    if(weapons.length&&(!game.combat?.started || game.combat?.combatant?.actor?.uuid===ctx.actor.uuid) && !usedThisTurn(ctx.actor,"nick")) {
       const choice=await choose("Nick: Light Extra Attack",weapons.map(i=>({label:i.name,value:i.id})));
       const other=weapons.find(i=>i.id===choice);
       if(other&&once(ctx.actor,"nick")) {
@@ -521,7 +537,7 @@ async function onNativeAttack(rolls,data) {
   if(!isHit)return;
   if(mastery==="cleave") {
     const candidates=otherCleaveTargets(ctx,selectedTarget);
-    if(!candidates.length || guarded.has(`${turnKey(ctx.actor)}:cleave`))return;
+    if(!candidates.length || usedThisTurn(ctx.actor,"cleave"))return;
     const chosen=await choose("Cleave: Second Creature",candidates.map(t=>({label:label(t),value:t.document.uuid})));
     const target=candidates.find(t=>t.document.uuid===chosen);
     if(target && once(ctx.actor,"cleave")) {

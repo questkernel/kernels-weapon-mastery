@@ -4,9 +4,9 @@ Standalone implementation of the **eight 2024 D&D 5e Weapon Masteries** for **Fo
 
 ## Development status
 
-**3.0.0-dev.5 — isolated development branch `feature/questkernel-native-core`.** This is a native engine rewrite; not a tested production release. Keep your existing published version until live combat passes.
+**3.0.0-dev.6 — isolated development branch `feature/questkernel-native-core`.** This is a native engine rewrite; not a tested production release. Keep your existing published version until live combat passes.
 
-The module uses the stock system's `dnd5e.preRollAttack` and `dnd5e.rollAttack` events, native `ActiveEffect` documents, native D&D5e saving throws, weapon activities and damage rolls, and SocketLib's verified caller identity for permissions. All secondary attacks use the D&D5e attack/damage activities.
+The module uses the stock system's `dnd5e.preRollAttack` and `dnd5e.postRollAttack` events, native `ActiveEffect` documents, native D&D5e saving throws, weapon activities and damage rolls, and SocketLib's verified caller identity for permissions. All secondary attacks use the D&D5e attack/damage activities.
 
 ## Native attack-to-damage dialog is provided by Smart 5e Automation
 
@@ -26,6 +26,8 @@ The setting **Open Damage Dialog After Attack** lives exclusively in Smart 5e, e
 | **Slow** | On a hit, all target movement speeds are reduced by 10 feet for the native effect duration. |
 | **Topple** | On a hit, CON saving throw against DC 8 + attack ability modifier + proficiency; failure applies Prone if automatic effects are enabled. |
 | **Vex** | On a hit, the attacker gains advantage on the next attack against that particular creature. |
+
+Cleave and Nick are limited to once per combat turn when the actor participates in an active encounter. Out of combat, repeated independent attacks remain eligible even when Foundry world time is unchanged.
 
 One target must be selected before attacking for hit-dependent mastery resolution. NPC weapon mastery is **optional and off by default**. Player characters must select their mastered weapons using their character sheet's **Configure Weapon Proficiencies → Mastery** controls. Enhanced or duplicated weapons retain their underlying weapon identity for mastery matching. Mastery alternatives selected in the stock attack dialog take priority.
 
