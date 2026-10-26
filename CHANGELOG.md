@@ -1,5 +1,15 @@
 # Kernel's Weapon Mastery — Changelog
 
+## 3.0.0-dev.4 — Native attack-to-damage workflow for D&D5e 6.0.6
+
+- Verified active Foundry v14 D&D5e system is on `D:\Foundryvtt_node24\Data` (6.0.6), not the older 5.3.3 installation on `C:` or Node22.
+- Uses core D&D5e 6 `dnd5e.postRollAttack` (after ammunition consumption) to offer the original native Damage dialog after the attack, avoiding an extra chat-card click.
+- Damage dialog follows confirmed hits, skips confirmed misses and remains available for hidden/unknown AC; carries attack ability, attack mode, ammunition and critical-hit data.
+- Preserves player-only Cleave attack and separate dice-only Cleave damage; no duplicate normal damage dialog on secondary Cleave/Nick attacks.
+- Adds **Prompt Damage After Attack** setting (on by default), without imposing any combat automation dependency.
+- Added automated checks for hit, miss, critical, unknown AC, opt-out, and secondary-attack suppression. Live Foundry UI testing remains required.
+
+
 ## 3.0.0-dev.3 — Cleave gets its own dice-only damage roll
 
 - After a successful primary hit, the attacking player chooses an eligible second creature.

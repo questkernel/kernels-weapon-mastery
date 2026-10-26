@@ -174,7 +174,7 @@ async function run(){
   const off={...item,id:"other",name:"Dagger",system:{...item.system,type:{baseItem:"dagger"},properties:new Set(["lgt"]),equipped:true}};
   actor.items=[item,off];
   assert.equal(js("nickOffhands")({actor,item}).length,1,"Nick finds other equipped Light weapon");
-  assert.ok(typeof hooks["dnd5e.rollAttack"]==="function","Native attack hook registered");
+  assert.ok(typeof hooks["dnd5e.postRollAttack"]==="function","Native post-attack hook registered");
   assert.ok(typeof hooks["dnd5e.preRollAttack"]==="function","Native roll config hook registered");
 
   // Advantage/disadvantage must be injected into stock D&D5e rolls.
@@ -293,6 +293,46 @@ async function run(){
   assert.equal(cleaveDamageCards.at(-1).rolls[0].formula,"2d6[piercing]","Critical Cleave doubles raw weapon dice only");
   assert.ok(!cleaveDamageCards.at(-1).rolls[0].formula.includes("999"),"No weapon flat modifiers");
   assert.equal(socketCalls.length,countBefore,"All Cleave rolls remain local to the player");
-  console.log("QuestKernel core: player Push dialog, GM-confirmed movement, blocked moves, forged socket denial, player-only Cleave validated");
+  // Player's normal attack roll chains to D&D5e's original damage dialog.
+  const normalDamageCalls=[];
+  actor.system.traits.weaponProf.mastery.value=[];
+  item.system.mastery="vex";
+  const normalActivity={
+    actor,item,
+    damage:{parts:[{number:1,denomination:6}]},
+    async rollDamage(config,dialog){normalDamageCalls.push({config,dialog});return [{total:6}]}
+  };
+  game.user=player;
+  player.targets.clear();player.targets.add(targetToken);
+  selection=null;
+  settings.promptDamageAfterAttack=true;
+  const hitRoll={isCritical:false,isFumble:false,total:19,options:{ability:"dex",attackMode:"melee",target:15}};
+  js("onNativePreAttack")({subject:normalActivity,rolls:[{options:{}}]});
+  await js("onNativeAttackCompleted")([hitRoll],{subject:normalActivity});
+  assert.equal(normalDamageCalls.length,1,"Hit opens the native D&D5e damage dialog");
+  assert.equal(normalDamageCalls[0].dialog.configure,true,"Native D&D5e damage configuration dialog shown");
+  assert.equal(normalDamageCalls[0].config.ability,"dex");
+  assert.equal(normalDamageCalls[0].config.attackMode,"melee");
+  const missRoll={total:8,isCritical:false,options:{ability:"dex",attackMode:"melee",target:15}};
+  await js("onNativeAttackCompleted")([missRoll],{subject:normalActivity});
+  assert.equal(normalDamageCalls.length,1,"Known miss does not open damage prompt");
+  const criticalRoll={total:25,isCritical:true,options:{ability:"dex",target:15}};
+  await js("onNativeAttackCompleted")([criticalRoll],{subject:normalActivity});
+  assert.equal(normalDamageCalls.length,2,"Critical hit opens damage prompt");
+  assert.equal(normalDamageCalls[1].config.isCritical,true,"Crit passed into original D&D5e damage roll");
+  assert.equal(normalDamageCalls[1].dialog.options.defaultButton,"critical");
+  // When AC is unavailable, still offer player the damage dialog for GM adjudication.
+  player.targets.clear();
+  await js("onNativeAttackCompleted")([{total:15,options:{}}],{subject:normalActivity});
+  assert.equal(normalDamageCalls.length,3,"No visible AC still offers damage dialog");
+  settings.promptDamageAfterAttack=false;
+  await js("onNativeAttackCompleted")([hitRoll],{subject:normalActivity});
+  assert.equal(normalDamageCalls.length,3,"World setting disables automatic prompt");
+  settings.promptDamageAfterAttack=true;
+  js("pendingAttacks.add('Actor.pc')");
+  await js("onNativeAttackCompleted")([hitRoll],{subject:normalActivity});
+  js("pendingAttacks.delete('Actor.pc')");
+  assert.equal(normalDamageCalls.length,3,"Cleave/Nick secondary attacks do not trigger a second normal damage prompt");
+  console.log("QuestKernel core: Push, Cleave and native attack-to-damage dialog chain validated");
 }
 run().catch(err=>{console.error(err);process.exitCode=1});
