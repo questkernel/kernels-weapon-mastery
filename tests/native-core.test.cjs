@@ -7,7 +7,8 @@ const root=path.join(__dirname,"..");
 const manifest=JSON.parse(fs.readFileSync(path.join(root,"module.json"),"utf8"));
 const source=fs.readFileSync(path.join(root,"scripts","qkwm-core.js"),"utf8");
 assert.deepEqual(manifest.esmodules,["scripts/qkwm-core.js"]);
-assert.equal(manifest.relationships.requires,undefined);
+assert.deepEqual(manifest.relationships.requires.map(x=>x.id),["socketlib"]);
+assert.ok(!source.includes("game.socket.emit"),"Transport must use a verified requester identity");
 assert.ok(!/midi.?qol/i.test(source),"Standalone engine must not call another combat module");
 
 const settings={
@@ -18,8 +19,12 @@ const hooks={};
 const messages=[];
 let number=0, damageApplied=[],effects=[],conditions=[],saveDC=0;
 let selection=null,extraAttacks=0,extraDamages=0,extraBonus="";
+let moveResult=true,moveCalls=[],socketCalls=[],warnings=[],dialogs=[];
+const socketHandlers={};
 const gm={id:"gm",active:true,isGM:true};
-const users={get:id=>id==="gm"?gm:null,find:fn=>[gm].find(fn),some:fn=>[gm].some(fn)};
+const player={id:"player",active:true,isGM:false,targets:new Set()};
+const intruder={id:"intruder",active:true,isGM:false,targets:new Set()};
+const users={get:id=>[gm,player,intruder].find(u=>u.id===id),find:fn=>[gm,player].find(fn),some:fn=>[gm,player].some(fn)};
 const actor={
   id:"pc",uuid:"Actor.pc",type:"character",isOwner:true,name:"Hero",hasPlayerOwner:true,
   system:{
@@ -28,7 +33,7 @@ const actor={
   },
   effects:[],items:[],
   getActiveTokens:()=>[],
-  testUserPermission:()=>true,
+  testUserPermission:user=>user.id!=="intruder",
   createEmbeddedDocuments:async (_name,arr)=>{effects.push(...arr);return arr}
 };
 const item={
@@ -59,9 +64,14 @@ const foe={uuid:"Actor.foe",name:"Hidden Monster",type:"npc",hasPlayerOwner:fals
 const mainToken={id:"main",actor,center:{x:50,y:50},document:{uuid:"Scene.a.Token.main",x:0,y:0,hidden:false}};
 const targetToken={id:"target",actor:foe,center:{x:150,y:50},document:{
   uuid:"Scene.a.Token.target",x:100,y:0,hidden:false,
-  async update(p){Object.assign(this,p)}
+  async move(p,options){
+    moveCalls.push({position:p,options});
+    if(!moveResult) return false;
+    Object.assign(this,p);return true;
+  }
 },checkCollision:()=>false};
 const nextToken={id:"second",actor:foe,center:{x:150,y:150},document:{uuid:"Scene.a.Token.second",x:100,y:100,hidden:false}};
+Object.defineProperty(targetToken,"center",{get(){return {x:this.document.x+50,y:this.document.y+50}}});
 for(const t of [mainToken,targetToken,nextToken]) t.setTarget=async (enabled,{releaseOthers}={})=>{
   if(releaseOthers) game.user.targets.clear();
   if(enabled) game.user.targets.add(t);else game.user.targets.delete(t);
@@ -76,28 +86,40 @@ const game={
 };
 const context={
   console,game,
-  canvas:{grid:{size:100},scene:{grid:{distance:5}},dimensions:{width:3000,height:3000},
+  canvas:{grid:{size:100,getSnappedPoint:p=>({x:Math.round(p.x/100)*100,y:Math.round(p.y/100)*100})},scene:{grid:{distance:5}},dimensions:{width:3000,height:3000},
     tokens:{controlled:[],placeables:[mainToken,targetToken,nextToken]}},
   foundry:{utils:{
     getProperty:(obj,key)=>key.split(".").reduce((a,k)=>a?.[k],obj),
     escapeHTML:s=>s,
     randomID:()=>String(++number),
     isNewerVersion:()=>true
-  },applications:{api:{DialogV2:{confirm:async()=>true,wait:async()=>selection??targetToken.document.uuid}}}},
+  },applications:{api:{DialogV2:{confirm:async()=>true,wait:async options=>{dialogs.push(options.window.title);return selection===false?null:selection??targetToken.document.uuid}}}}},
   ActiveEffect:{implementation:{getEffectStart:()=>({time:100,round:1,turn:0})}},
-  CONFIG:{Item:{documentClass:class{
+  CONFIG:{Token:{movement:{defaultAction:"walk"}},Item:{documentClass:class{
     constructor(data,{parent}){this.data=data;this.parent=parent;extraBonus=data.system.damage.base.bonus;
       this.system={activities:new Map([["attack",{type:"attack",rollAttack:async()=>{extraAttacks++;return [{isSuccess:true,total:18}]},
         rollDamage:async()=>{extraDamages++;return []}}]])};}
   }}},
-  CONST:{DOCUMENT_OWNERSHIP_LEVELS:{OWNER:3}},
+  CONST:{DOCUMENT_OWNERSHIP_LEVELS:{OWNER:3},GRID_SNAPPING_MODES:{TOP_LEFT_VERTEX:1}},
   ChatMessage:{getSpeaker:()=>({alias:"hero"}),create:async data=>{messages.push(data);return data}},
   Hooks:{once(name,cb){hooks[name]=cb},on(name,cb){hooks[name]=cb}},
-  ui:{notifications:{warn:()=>{},error:()=>{}}},
+  ui:{notifications:{warn:msg=>warnings.push(msg),error:msg=>warnings.push(msg)}},
+  socketlib:{registerModule:()=>({
+    register:(name,fn)=>{socketHandlers[name]=fn},
+    async executeAsGM(name,payload){
+      socketCalls.push({name,payload});
+      const caller=game.user;
+      game.user=gm;
+      try{return await socketHandlers[name].call({socketdata:{userId:caller.id}},payload)}
+      finally{game.user=caller}
+    }
+  })},
   fromUuid:async uuid=>map.get(uuid)??null
 };
 vm.createContext(context);
 vm.runInContext(source,context,{filename:"qkwm-core.js"});
+hooks["socketlib.ready"]();
+assert.equal(typeof socketHandlers.resolveMastery,"function");
 const js=code=>vm.runInContext(code,context);
 async function run(){
   const q=js("QKWM");
@@ -121,22 +143,22 @@ async function run(){
   assert.equal(js("effectRecord")(item,"slow").system.changes.length,5);
   assert.equal(js("effectRecord")(item,"slow").duration.expiry,"sourceStart");
   assert.equal(js("effectRecord")(item,"vex").duration.expiry,"sourceEnd");
-  await js("doGMOperation")({id:"a",userId:"gm",mastery:"graze",actorUuid:actor.uuid,itemUuid:item.uuid,targetUuid:targetToken.document.uuid,ability:"dex"});
+  await js("doGMOperation")({id:"a",mastery:"graze",actorUuid:actor.uuid,itemUuid:item.uuid,targetUuid:targetToken.document.uuid,ability:"dex"},"gm");
   assert.deepEqual(damageApplied.map(x=>x.value),[4],"Graze damage uses ability, not enchanted bonus");
-  await js("doGMOperation")({id:"a",userId:"gm",mastery:"graze",actorUuid:actor.uuid,itemUuid:item.uuid,targetUuid:targetToken.document.uuid,ability:"dex"});
+  await js("doGMOperation")({id:"a",mastery:"graze",actorUuid:actor.uuid,itemUuid:item.uuid,targetUuid:targetToken.document.uuid,ability:"dex"},"gm");
   assert.equal(damageApplied.length,1,"Duplicate request rejected");
-  await js("doGMOperation")({id:"b",userId:"gm",mastery:"topple",actorUuid:actor.uuid,itemUuid:item.uuid,targetUuid:targetToken.document.uuid,ability:"dex"});
+  await js("doGMOperation")({id:"b",mastery:"topple",actorUuid:actor.uuid,itemUuid:item.uuid,targetUuid:targetToken.document.uuid,ability:"dex"},"gm");
   assert.equal(saveDC,15,"Topple DC = 8+3+4");
   assert.deepEqual(conditions,["prone"]);
-  await js("doGMOperation")({id:"c",userId:"gm",mastery:"slow",actorUuid:actor.uuid,itemUuid:item.uuid,targetUuid:targetToken.document.uuid});
+  await js("doGMOperation")({id:"c",mastery:"slow",actorUuid:actor.uuid,itemUuid:item.uuid,targetUuid:targetToken.document.uuid},"gm");
   assert.equal(effects.at(-1).flags["kernels-weapon-mastery"].kind,"slow");
   assert.equal(effects.at(-1).system.changes[0].key,"system.attributes.movement.speeds.walk");
-  await js("doGMOperation")({id:"d",userId:"gm",mastery:"vex",actorUuid:actor.uuid,itemUuid:item.uuid,targetUuid:targetToken.document.uuid});
+  await js("doGMOperation")({id:"d",mastery:"vex",actorUuid:actor.uuid,itemUuid:item.uuid,targetUuid:targetToken.document.uuid},"gm");
   assert.equal(effects.at(-1).flags["kernels-weapon-mastery"].targetUuid,targetToken.document.uuid);
   assert.equal(effects.at(-1).flags["kernels-weapon-mastery"].kind,"vex");
-  await js("doGMOperation")({id:"e",userId:"gm",mastery:"push",actorUuid:actor.uuid,itemUuid:item.uuid,sourceTokenUuid:mainToken.document.uuid,targetUuid:targetToken.document.uuid});
+  await js("doGMOperation")({id:"e",mastery:"push",actorUuid:actor.uuid,itemUuid:item.uuid,sourceTokenUuid:mainToken.document.uuid,targetUuid:targetToken.document.uuid,feet:10},"gm");
   assert.ok(targetToken.document.x>100,"Push updates native TokenDocument");
-  await js("doGMOperation")({id:"f",userId:"gm",mastery:"sap",actorUuid:actor.uuid,itemUuid:item.uuid,targetUuid:targetToken.document.uuid});
+  await js("doGMOperation")({id:"f",mastery:"sap",actorUuid:actor.uuid,itemUuid:item.uuid,targetUuid:targetToken.document.uuid},"gm");
   assert.equal(effects.at(-1).flags["kernels-weapon-mastery"].kind,"sap");
   const off={...item,id:"other",name:"Dagger",system:{...item.system,type:{baseItem:"dagger"},properties:new Set(["lgt"]),equipped:true}};
   actor.items=[item,off];
@@ -164,6 +186,7 @@ async function run(){
   actor.effects=[];
 
   // Cleave must make one real second weapon roll, followed by a native damage roll.
+  targetToken.document.x=100;targetToken.document.y=0;
   actor.items=[item];
   item.system.mastery="cleave";
   item.system.masteryOptions.push("cleave");
@@ -186,6 +209,58 @@ async function run(){
   assert.equal(extraAttacks,2,"Nick performs the extra native attack");
   assert.equal(extraDamages,2,"Nick rolls damage using native activity");
   assert.equal(extraBonus,"(1) - 4","Nick excludes positive ability modifier");
-  console.log("QuestKernel core: all eight masteries, native attack flows and GM permissions validated");
+  // Player sees Push dialog locally; SocketLib returns GM-confirmed movement.
+  game.user=player;
+  player.targets.clear();player.targets.add(targetToken);
+  item.system.mastery="push";
+  selection=10;
+  targetToken.document.x=100;targetToken.document.y=0;
+  const beforeMoves=moveCalls.length;
+  await js("onNativeAttack")([{options:{mastery:"push",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(dialogs.at(-1),"Push Mastery — Move Target","Attacking player receives Push dialog");
+  assert.equal(moveCalls.length,beforeMoves+1,"Player confirmation performs a real native move");
+  assert.equal(socketCalls.at(-1).name,"resolveMastery","Player goes through SocketLib");
+  assert.equal(socketCalls.at(-1).payload.feet,10,"Selected Push distance passed to GM");
+  assert.equal(moveCalls.at(-1).position.forced,true,"Forced move, not ordinary drag");
+  assert.equal(moveCalls.at(-1).options.constrainOptions.ignoreWalls,false,"Wall collisions respected");
+  assert.equal(moveCalls.at(-1).options.constrainOptions.ignoreTokens,false,"Token collisions respected");
+  assert.equal(targetToken.document.x,300,"Target moved exactly two squares by GM native move");
+  selection=5;
+  moveResult=false;
+  targetToken.document.x=100;
+  const prevWarnings=warnings.length;
+  await js("onNativeAttack")([{options:{mastery:"push",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(targetToken.document.x,100,"Core rejection must not update token coordinates");
+  assert.ok(warnings.length>prevWarnings,"Blocked Push warns the player");
+  assert.equal(socketCalls.at(-1).payload.feet,5,"Player can select 5 ft");
+  moveResult=true;
+  selection=false; // cancellation must not send an operation
+  const callsBeforeCancel=socketCalls.length;
+  await js("onNativeAttack")([{options:{mastery:"push",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(socketCalls.length,callsBeforeCancel,"Cancelling the player dialog issues no GM request");
+  // Cannot forge a trusted SocketLib sender by providing a fake user ID.
+  game.user=gm;
+  const callsBefore=moveCalls.length;
+  const forged=await socketHandlers.resolveMastery.call({socketdata:{userId:"intruder"}},{
+    id:"forgery",userId:"gm",mastery:"push",feet:10,
+    actorUuid:actor.uuid,itemUuid:item.uuid,
+    sourceTokenUuid:mainToken.document.uuid,targetUuid:targetToken.document.uuid
+  });
+  assert.equal(forged,false,"Unowned actor cannot be moved by forged client identity");
+  assert.equal(moveCalls.length,callsBefore,"Forged request never reached movement");
+
+  // Cleave stays on the attacker's own client: it requires no GM socket.
+  game.user=player;
+  player.targets.clear();player.targets.add(targetToken);
+  item.system.mastery="cleave";
+  selection=nextToken.document.uuid;
+  game.combat.round++;
+  const countBefore=socketCalls.length;
+  const attacksBefore=extraAttacks;
+  await js("onNativeAttack")([{options:{mastery:"cleave",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(dialogs.at(-1),"Cleave: Second Creature","Attacking player receives Cleave dialog");
+  assert.equal(extraAttacks,attacksBefore+1,"Player rolls Cleave follow-up locally");
+  assert.equal(socketCalls.length,countBefore,"Cleave does not contact GM");
+  console.log("QuestKernel core: player Push dialog, GM-confirmed movement, blocked moves, forged socket denial, player-only Cleave validated");
 }
 run().catch(err=>{console.error(err);process.exitCode=1});

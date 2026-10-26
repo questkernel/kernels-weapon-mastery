@@ -1,12 +1,12 @@
 # Kernel's Weapon Mastery — QuestKernel Core
 
-Standalone implementation of the **eight 2024 D&D 5e Weapon Masteries** for **Foundry VTT v14.369 / D&D5e 6.0+**. No third-party combat automation module, engine, fallback, or library is required. This branch owns attack detection, rule resolution, effects, token movement, and secondary attacks.
+Standalone implementation of the **eight 2024 D&D 5e Weapon Masteries** for **Foundry VTT v14.369 / D&D5e 6.0+**. There is **no external combat automation engine or fallback**. Foundry/D&D5e perform all combat and token movement; **SocketLib 1.1.4+** is the sole library dependency, used only for authenticated requests to the GM when players affect NPC tokens. QuestKernel owns attack detection, rule resolution, effects and secondary attacks.
 
 ## Development status
 
-**3.0.0-dev.1 — isolated development branch `feature/questkernel-native-core`.** This is a native engine rewrite; not a tested production release. Keep your existing published version until live combat passes.
+**3.0.0-dev.2 — isolated development branch `feature/questkernel-native-core`.** This is a native engine rewrite; not a tested production release. Keep your existing published version until live combat passes.
 
-The module uses the stock system's `dnd5e.preRollAttack` and `dnd5e.rollAttack` events, native `ActiveEffect` documents, native D&D5e saving throws, weapon activities and damage rolls, and Foundry's built-in `game.socket` interface for permissions. All secondary attacks use the D&D5e attack/damage activities.
+The module uses the stock system's `dnd5e.preRollAttack` and `dnd5e.rollAttack` events, native `ActiveEffect` documents, native D&D5e saving throws, weapon activities and damage rolls, and SocketLib's verified caller identity for permissions. All secondary attacks use the D&D5e attack/damage activities.
 
 ## Masteries
 
@@ -15,7 +15,7 @@ The module uses the stock system's `dnd5e.preRollAttack` and `dnd5e.rollAttack` 
 | **Cleave** | After a hit, choose a second creature within 5 feet of the first and inside the weapon's reach. One second native attack per turn; positive ability bonus is excluded from its damage. |
 | **Graze** | On a miss, deals the nonnegative attacking ability modifier in weapon damage (no added magic bonuses). Auto-applied by the GM when connected. |
 | **Nick** | While taking your Attack action, choose a different equipped Light weapon. Roll its additional attack as part of the action, once per turn, without a positive ability modifier to damage unless the actor has Two-Weapon Fighting. Requires an eligible Nick mastery and a selected target. |
-| **Push** | On a qualifying hit, choose to push a creature up to one size larger 10 feet directly away. Stops on wall collision, blocked destination, or movement rejection. |
+| **Push** | After a qualifying hit, the attacker chooses **10 feet**, **5 feet**, or **Cancel**. SocketLib delegates only the authorised NPC movement to the GM; the GM uses Foundry v14 `TokenDocument.move()` with walls and token blocking enabled. The result is returned to the player, including blocked-movement failures. |
 | **Sap** | On a hit, the target's next attack has disadvantage. |
 | **Slow** | On a hit, all target movement speeds are reduced by 10 feet for the native effect duration. |
 | **Topple** | On a hit, CON saving throw against DC 8 + attack ability modifier + proficiency; failure applies Prone if automatic effects are enabled. |
@@ -34,11 +34,11 @@ One target must be selected before attacking for hit-dependent mastery resolutio
 
 ## Multiplayer and permissions
 
-The character's own controller handles attack decisions and native roll prompts. When applying damage, conditions or forced movement to a creature they do not own, the module sends a scoped action over Foundry's internal socket. The active GM checks the sender's character permissions and validates the requested ability, item, mastery and target before changing it. A connected GM must be present for remote creature updates.
+**The attacking player receives the Cleave and Push dialogs.** Cleave rolls the additional attack on the attacker's client, using that actor's native D&D5e attack and damage activity; it never asks the GM to roll it. On Push, the player chooses the distance and SocketLib makes a request to the active GM without opening a GM dialog. The GM validates the **socket-authenticated caller** (not an untrusted ID from request data), actor ownership, item/mastery, target size, and melee range before running Foundry's forced TokenDocument movement. SocketLib returns a success/failure result to the player; rejection does not claim success. A connected GM is required only for actions affecting creatures the player cannot directly modify.
 
 ## Installation for testing
 
-Use the files from branch `feature/questkernel-native-core` as your working module, reload the Foundry world, and enable **Kernel's Weapon Mastery**. Do **not** enable the published version and the standalone rewrite simultaneously (they have the same module ID).
+Use the files from branch `feature/questkernel-native-core` as your working module, install/enable **SocketLib**, reload the Foundry world, and enable **Kernel's Weapon Mastery**. Do **not** enable the published version and the standalone rewrite simultaneously (they have the same module ID).
 
 For live testing, verify each mastery against owned and non-owned targets, walls, large creatures, saving throws, attack mode overrides, concentration and turn transitions. The scripted checks do not replace this.
 

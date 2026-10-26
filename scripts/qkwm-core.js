@@ -2,7 +2,7 @@
  * No external combat automation library. */
 const QKWM = globalThis.KernelsWeaponMastery = globalThis.KernelsWeaponMastery ?? {};
 QKWM.ID = "kernels-weapon-mastery";
-QKWM.VERSION = "3.0.0-dev.1";
+QKWM.VERSION = "3.0.0-dev.2";
 QKWM.SOCKET = "module.kernels-weapon-mastery";
 QKWM.MASTERIES = new Set(["cleave", "graze", "nick", "push", "sap", "slow", "topple", "vex"]);
 QKWM.PHB_WEAPON_MASTERIES = Object.freeze({
@@ -19,6 +19,7 @@ QKWM.PHB_WEAPON_MASTERIES = Object.freeze({
 const pending = new WeakMap();
 const pendingAttacks = new Set();
 const processed = new Set();
+let masterySocket = null;
 const guarded = new Set();
 
 function setting(name, fallback) {
@@ -81,8 +82,12 @@ function center(token) {
   };
 }
 function dist(a,b) {
-  const p=center(a), q=center(b), units=unitFeet();
-  return Math.max(Math.abs(p.x-q.x),Math.abs(p.y-q.y)) / gridSize() * units;
+  const p=center(a), q=center(b);
+  const ad=a?.document??a, bd=b?.document??b;
+  const halfW=(Number(ad?.width??1)+Number(bd?.width??1))*gridSize()/2;
+  const halfH=(Number(ad?.height??1)+Number(bd?.height??1))*gridSize()/2;
+  const gap=Math.max(0,Math.abs(p.x-q.x)-halfW,Math.abs(p.y-q.y)-halfH);
+  return (Math.ceil(gap/gridSize())+1)*unitFeet();
 }
 function reach(item) { return hasProperty(item,"rch") ? 10 : 5; }
 function isDead(token) {
@@ -135,16 +140,9 @@ function mod(ctx,roll) { return Number(ctx.actor?.system?.abilities?.[chosenAbil
 function typeOf(item) {
   return item?.system?.damage?.base?.types?.[0] ?? "slashing";
 }
-async function confirm(title,description) {
-  return foundry.applications.api.DialogV2.confirm({
-    window:{title},
-    content:`<p>${safe(description)}</p>`,
-    yes:{label:"Use Mastery"},no:{label:"Cancel"}
-  });
-}
-async function choose(title, options) {
+ async function choose(title, options) {
   if (!options.length) return null;
-  const body=`<p>Select a target or weapon:</p><select name="qkwm-choice">${options.map((o,i)=>`<option value="${i}">${safe(o.label)}</option>`).join("")}</select>`;
+  const body=`<p>Choose an option:</p><select name="qkwm-choice">${options.map((o,i)=>`<option value="${i}">${safe(o.label)}</option>`).join("")}</select>`;
   return foundry.applications.api.DialogV2.wait({
     window:{title},content:body,
     buttons:[
@@ -190,62 +188,47 @@ function sizeAllowed(a,b) {
   const y=sizes.indexOf(b?.system?.traits?.size??"med");
   return x>=0 && y>=0 && y<=x+1;
 }
-function hasObstacle(token,centerTarget) {
-  return !!token?.checkCollision?.(centerTarget,{type:"move",mode:"any"});
-}
+/** Perform authorised forced movement through Foundry v14's native movement engine.
+ * This runs on the GM client; obstacles and occupied cells are constrained by core.
+ * No document.update fallback, since that could bypass collision detection.
+ */
 async function pushToken(source,target,feet) {
-  if (!source || !target) return false;
-  const from=center(source), to=center(target);
-  const dx=to.x-from.x,dy=to.y-from.y;
-  // Square-grid push uses dominant-axis distance, including diagonals.
-  const length=Math.max(Math.abs(dx),Math.abs(dy));
-  if(length<1) return false;
-  const steps=Math.max(1,Math.ceil(feet/unitFeet()));
-  const distancePx=unitFeet() ? gridSize() : 100;
-  let position={x:target.document.x,y:target.document.y};
-  let moved=false;
-  for(let i=1;i<=steps;i++) {
-    const step=distancePx*i;
-    const desired={x:to.x+dx/length*step,y:to.y+dy/length*step};
-    if(hasObstacle(target,desired)) break;
-    const pos={x:target.document.x+dx/length*step,y:target.document.y+dy/length*step};
-    if (pos.x<0||pos.y<0 || pos.x>=canvas.dimensions.width || pos.y>=canvas.dimensions.height) break;
-    const overlap=[...(canvas.tokens?.placeables??[])].some(other=>other.id!==target.id &&
-      Math.hypot(center(other).x-desired.x,center(other).y-desired.y)<gridSize()*0.7);
-    if(overlap) break;
-    position=pos;
-    moved=true;
-  }
-  if (!moved) return false;
+  if(!source || !target || ![5,10].includes(Number(feet))) return false;
   const doc=target.document;
+  if(typeof doc?.move!=="function") return false;
+  const src=center(source), now=center(target);
+  const dx=now.x-src.x, dy=now.y-src.y;
+  const dominant=Math.max(Math.abs(dx),Math.abs(dy));
+  if(dominant<1)return false;
+  const distancePx=Number(feet)/unitFeet()*gridSize();
+  const destination={
+    x:now.x+(dx/dominant)*distancePx-Number(doc.width??1)*gridSize()/2,
+    y:now.y+(dy/dominant)*distancePx-Number(doc.height??1)*gridSize()/2
+  };
+  const snapped=canvas.grid?.getSnappedPoint?.(destination,{
+    mode:CONST.GRID_SNAPPING_MODES.TOP_LEFT_VERTEX
+  })??destination;
   const before={x:Number(doc._source?.x??doc.x),y:Number(doc._source?.y??doc.y)};
-  const snapped=canvas.grid?.getSnappedPoint?.(position,{
-    mode:CONST.GRID_SNAPPING_MODES?.TOP_LEFT_VERTEX
-  })??position;
-  if(typeof doc.move==="function") {
-    const completed=await doc.move({
-      x:snapped.x,y:snapped.y,
-      action:CONFIG.Token?.movement?.defaultAction,
-      forced:true,snapped:true
-    },{
-      constrainOptions:{ignoreWalls:false,ignoreTokens:false,ignoreCost:true},
-      autoRotate:false
-    });
-    return completed===true || Math.hypot(
-      Number(doc._source?.x??doc.x)-before.x,
-      Number(doc._source?.y??doc.y)-before.y
-    )>0.5;
-  }
-  await doc.update(snapped);
-  return Math.hypot(Number(doc.x)-before.x,Number(doc.y)-before.y)>0.1;
+  const result=await doc.move({
+    x:snapped.x,y:snapped.y,
+    action:CONFIG.Token.movement.defaultAction,forced:true,snapped:true
+  },{
+    constrainOptions:{ignoreWalls:false,ignoreTokens:false,ignoreCost:true},
+    autoRotate:false
+  });
+  // Foundry returns true on success; partial movement can also change committed coordinates.
+  const after={x:Number(doc._source?.x??doc.x),y:Number(doc._source?.y??doc.y)};
+  return result===true || Math.hypot(after.x-before.x,after.y-before.y)>0.5;
 }
-async function doGMOperation(data) {
-  if(!game.user?.isGM) return false;
+
+async function doGMOperation(data, verifiedUserId) {
+  if(!game.user?.isGM || !verifiedUserId) return false;
   const source=await fromUuid(data.actorUuid);
   const item=await fromUuid(data.itemUuid);
   const target=tokenByUuid(data.targetUuid);
   if(!source || !item || item.parent?.uuid!==source.uuid || !target?.actor) return false;
-  const sender=game.users?.get?.(data.userId);
+  // SocketLib supplies this identity from the authenticated socket sender; never trust payload user IDs.
+  const sender=game.users?.get?.(verifiedUserId);
   const required=CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER;
   if(!sender?.active || (!sender.isGM&&!source.testUserPermission(sender,required))) return false;
   const mastery=String(data.mastery??"");
@@ -270,7 +253,9 @@ async function doGMOperation(data) {
     const sourceToken=tokenByUuid(data.sourceTokenUuid);
     if(!sourceToken || sourceToken.actor?.uuid!==source.uuid) return false;
     if(dist(sourceToken,target)>reach(item)+0.1) return false;
-    return pushToken(sourceToken,target,10);
+    const feet=Number(data.feet);
+    if(![5,10].includes(feet)) return false;
+    return pushToken(sourceToken,target,feet);
   }
   if(mastery==="topple") {
     const ability=["str","dex"].includes(data.ability)?data.ability:"str";
@@ -301,17 +286,23 @@ async function doGMOperation(data) {
 }
 async function requestOperation(ctx,mastery,target,extra={}) {
   const data={
-    id:foundry.utils.randomID(),userId:game.user.id,mastery,
+    id:foundry.utils.randomID(),mastery,
     actorUuid:ctx.actor.uuid,itemUuid:ctx.item.uuid,
     sourceTokenUuid:ctx.token?.document?.uuid,targetUuid:target?.document?.uuid,...extra
   };
-  if(game.user?.isGM) return doGMOperation(data);
-  if(!game.users?.some?.(u=>u.active&&u.isGM)) {
-    warn("A connected GM is required to change another creature's effects, HP or location.");
+  if(game.user?.isGM) return doGMOperation(data,game.user.id);
+  if(!masterySocket) {
+    warn("SocketLib bridge unavailable. Check that SocketLib is active.");
     return false;
   }
-  game.socket.emit(QKWM.SOCKET,data);
-  return true;
+  try {
+    // Player waits for the authoritative result from the GM's native movement/effect operation.
+    return await masterySocket.executeAsGM("resolveMastery",data) === true;
+  } catch(error) {
+    console.error("QKWM | GM mastery request failed",error);
+    ui.notifications?.warn?.("Weapon Mastery: GM action failed. Check the GM console.");
+    return false;
+  }
 }
 function extraDamageWeapon(item,abilityPenalty) {
   const data=item.toObject();
@@ -442,17 +433,22 @@ async function onNativeAttack(rolls,data) {
     const chosen=await choose("Cleave: Second Creature",candidates.map(t=>({label:label(t),value:t.document.uuid})));
     const target=candidates.find(t=>t.document.uuid===chosen);
     if(target && once(ctx.actor,"cleave")) {
-      await detailCard(ctx,"cleave",`Swing at a second creature within 5 ft of ${label(selectedTarget)}.`);
+      await detailCard(ctx.actor,"cleave",`Swing at a second creature within 5 ft of ${label(selectedTarget)}.`);
       await rollExtra(ctx,ctx.item,target,roll);
     }
   }else if(mastery==="push") {
     if(!sizeAllowed(ctx.actor,selectedTarget.actor))return;
-    const yes=await confirm("Push Mastery",`Push ${label(selectedTarget)} up to 10 feet away?`);
-    if(yes) {
-      const moved=setting("autoMovePush",true) ? await requestOperation(ctx,"push",selectedTarget):false;
+    const feet=await choose("Push Mastery — Move Target",[
+      {label:"Push 10 feet",value:10},
+      {label:"Push 5 feet",value:5}
+    ]);
+    if([5,10].includes(feet)) {
+      const moved=setting("autoMovePush",true)
+        ? await requestOperation(ctx,"push",selectedTarget,{feet}):false;
       await detailCard(ctx.actor,"push",moved
-        ?`Push requested: up to 10 feet away, subject to collision checks.`
-        :`Push not confirmed. GM may move ${label(selectedTarget)} up to 10 feet manually.`);
+        ?`${label(selectedTarget)} pushed by native Foundry movement (up to ${feet} ft).`
+        :`Push could not move ${label(selectedTarget)}. GM may move the target manually.`);
+      if(!moved) ui.notifications?.warn?.("Push was blocked or rejected; token was not moved.");
     }
   }else if(mastery==="sap"||mastery==="slow"||mastery==="vex") {
     const requested=await requestOperation(ctx,mastery,selectedTarget);
@@ -494,16 +490,18 @@ QKWM.native = Object.freeze({
 globalThis.QKA = globalThis.QKA ?? {};
 globalThis.QKA.weaponMastery = QKWM;
 Hooks.once("init",registerSettings);
+Hooks.once("socketlib.ready",()=>{
+  masterySocket=socketlib.registerModule(QKWM.ID);
+  masterySocket.register("resolveMastery",async function(data){
+    return doGMOperation(data,this?.socketdata?.userId);
+  });
+});
 Hooks.once("ready",()=>{
   if(game.system?.id!=="dnd5e" || !foundry.utils.isNewerVersion(game.system?.version??"0","5.9.9")) {
     ui.notifications.error("Kernel's Weapon Mastery Core requires D&D 5e 6.");
     return;
   }
-  game.socket.on(QKWM.SOCKET,data=>{
-    const primaryGM=game.users?.find?.(u=>u.active&&u.isGM);
-    if(!game.user?.isGM || primaryGM?.id!==game.user.id) return;
-    void doGMOperation(data).catch(error=>console.error("QKWM | GM action",error));
-  });
+  if(!masterySocket) ui.notifications.error("Weapon Mastery: SocketLib has not initialized.");
   console.info(`Kernel's Weapon Mastery ${QKWM.VERSION}: native D&D5e combat ready.`);
 });
 Hooks.on("dnd5e.preRollAttack",onNativePreAttack);
