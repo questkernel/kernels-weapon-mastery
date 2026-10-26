@@ -1,55 +1,73 @@
-# Kernel's Weapon Mastery — QuestKernel Core
+# Kernel's Weapon Mastery
 
-Standalone implementation of the **eight 2024 D&D 5e Weapon Masteries** for **Foundry VTT v14.369 / D&D5e 6.0+**. There is **no external combat automation engine or fallback**. Foundry/D&D5e perform all combat and token movement; **SocketLib 1.1.4+** is the sole library dependency, used only for authenticated requests to the GM when players affect NPC tokens. QuestKernel owns attack detection, rule resolution, effects and secondary attacks.
+**Standalone, native 2024 D&D 5e weapon masteries for Foundry VTT v14.**
 
-## Development status
+All eight PHB masteries work through the **Foundry v14 / D&D5e 6** combat APIs, with no Midi-QOL integration, combat automation framework, or Patreon gate. SocketLib is the only required module, solely for authorised GM-side NPC movement, HP and Active Effect changes.
 
-**3.0.0-dev.6 — isolated development branch `feature/questkernel-native-core`.** This is a native engine rewrite; not a tested production release. Keep your existing published version until live combat passes.
+## Requirements
 
-The module uses the stock system's `dnd5e.preRollAttack` and `dnd5e.postRollAttack` events, native `ActiveEffect` documents, native D&D5e saving throws, weapon activities and damage rolls, and SocketLib's verified caller identity for permissions. All secondary attacks use the D&D5e attack/damage activities.
+- **Foundry VTT 14.369+**
+- **D&D5e 6.0+** (verified on **6.0.6**)
+- **SocketLib 1.1.4+** enabled
+- Midi-QOL is **not required or used**.
+- QuestKernel Smart 5e Automation is optional. If enabled, it can open the system's ordinary damage dialog after attacks; Weapon Mastery does not require it.
 
-## Native attack-to-damage dialog is provided by Smart 5e Automation
+## The eight masteries
 
-The independent **QuestKernel Smart 5e Automation** module (0.3.15-dev.1+) owns the generic attack-to-damage dialog. Weapon Mastery waits for its optional damage dialog before opening mastery decisions; with Smart 5e disabled, D&D5e's usual chat-card Damage button remains available.
-
-The setting **Open Damage Dialog After Attack** lives exclusively in Smart 5e, enabled by default. Cleave's second attack uses its own separate dice-only damage card, without a duplicate normal damage popup. Weapon Mastery has no hard Smart 5e dependency.
-
-## Masteries
-
-| Mastery | Behaviour |
+| Mastery | Gameplay |
 | --- | --- |
-| **Cleave** | After a hit, the player chooses a second creature within 5 feet of the first and inside reach. A second attack roll uses the original weapon's D&D5e attack activity. **Only if that attack hits, a distinct D&D5e damage card rolls the weapon's base dice without any flat modifiers** (critical doubles dice). No GM socket or automatic damage activity. |
-| **Graze** | On a miss, deals the nonnegative attacking ability modifier in weapon damage (no added magic bonuses). Auto-applied by the GM when connected. |
-| **Nick** | While taking your Attack action, choose a different equipped Light weapon. Roll its additional attack as part of the action, once per turn, without a positive ability modifier to damage unless the actor has Two-Weapon Fighting. Requires an eligible Nick mastery and a selected target. |
-| **Push** | After a qualifying hit, the attacker chooses **10 feet**, **5 feet**, or **Cancel**. SocketLib delegates only the authorised NPC movement to the GM; the GM uses Foundry v14 `TokenDocument.move()` with walls and token blocking enabled. The result is returned to the player, including blocked-movement failures. |
-| **Sap** | On a hit, the target's next attack has disadvantage. |
-| **Slow** | On a hit, all target movement speeds are reduced by 10 feet for the native effect duration. |
-| **Topple** | On a hit, CON saving throw against DC 8 + attack ability modifier + proficiency; failure applies Prone if automatic effects are enabled. |
-| **Vex** | On a hit, the attacker gains advantage on the next attack against that particular creature. |
+| **Cleave** | On a hit, the attacking player chooses a second eligible creature within 5 feet of the original target and within weapon reach. QuestKernel rolls the extra attack with the actual weapon. **On a hit, a separate D&D5e damage card uses weapon dice only, with no flat damage modifiers**. Critical hits double the dice. Includes allies in the available targets; choosing an ally is entirely voluntary. |
+| **Graze** | On an attack miss, applies the attacking ability modifier (minimum zero) as weapon-type damage. The GM client authorises any change to NPC HP. |
+| **Nick** | Posts an **informational chat reminder** on a qualifying Light-weapon attack. The player chooses a different Light weapon, target and action and rolls it normally. **No weapon choice dialog, second attack roll, damage roll or automatic action use.** Once per combat turn; repeatable for separate attacks outside combat. |
+| **Push** | The attacking player selects 5 feet, 10 feet or Cancel. With GM-approved movement enabled, the GM client attempts collision-aware native Foundry token movement. Blocked movement is reported, not silently forced. |
+| **Sap** | Applies a native effect imposing disadvantage on the next attack until consumed or expired. |
+| **Slow** | Applies a native Active Effect reducing movement speeds by 10 feet for the effect duration. |
+| **Topple** | Requests the target's Constitution saving throw against 8 + proficiency bonus + attack ability modifier; a failure applies Prone when automatic conditions are enabled. |
+| **Vex** | Creates a target-specific native advantage effect for the attacker's next attack against that creature. |
 
-Cleave and Nick are limited to once per combat turn when the actor participates in an active encounter. Out of combat, repeated independent attacks remain eligible even when Foundry world time is unchanged.
+## How to enable mastery
 
-One target must be selected before attacking for hit-dependent mastery resolution. NPC weapon mastery is **optional and off by default**. Player characters must select their mastered weapons using their character sheet's **Configure Weapon Proficiencies → Mastery** controls. Enhanced or duplicated weapons retain their underlying weapon identity for mastery matching. Mastery alternatives selected in the stock attack dialog take priority.
+For a player character, open the D&D5e sheet's **Configure Weapon Proficiencies → Mastery** controls and select mastered weapon types. Equipping a mastery weapon alone does not grant mastery entitlement. The module recognises base weapon identifiers on named, silvered, enchanted and imported weapon copies.
+
+**NPC mastery is free and optional.** The GM can enable **NPC Weapon Mastery** under the module's world settings; it is off by default.
+
+## Combat workflow
+
+1. Select the creature you are attacking and roll your normal D&D5e weapon attack.
+2. The module checks your mastery entitlement and the attack result.
+3. Where appropriate, it applies the native effect or opens the **player-side** Cleave/Push choice dialog. Nick posts a chat reminder without interrupting the player.
+4. For targets whose documents players cannot modify, the module uses SocketLib to ask a connected GM client to perform the validated change. No GM prompt is required.
+5. D&D5e produces the normal attack/damage cards. Cleave has its own separate dice-only secondary damage card.
+
+**Cleave and Nick cooldowns:** once per combat turn, with no frozen out-of-combat timer. Free-play attacks can independently trigger these features.
 
 ## Settings
 
 - **NPC Weapon Mastery** (off by default).
-- **Hide NPC Information** (on): no enemy AC or names in player-facing mastery messages.
-- **Public Cards**: brief result cards or off.
-- **Auto-Apply Conditions**: create the native effect on the appropriate actor.
-- **Auto-Move Push Targets**: request collision-aware token updates (or resolve manually).
-- **Mastery Warnings**, **No-Target Warnings**, and **Debug Logging**.
+- **Hide NPC Information** (on by default): anonymises enemy references in player-facing mastery messages.
+- **Public Cards**: brief supplementary cards or off. Nick's actionable reminder uses its own chat card.
+- **Auto-Apply Conditions**: native conditions and temporary effects.
+- **Auto-Move Push Targets**: enabled by default; disabling leaves Push positioning to the GM.
+- **Mastery Selection Warnings**, **No-Target Warnings** and **Debug Logging**.
 
-## Multiplayer and permissions
+## Installation
 
-**The attacking player receives the Cleave and Push dialogs.** Cleave rolls the additional attack on the attacker's client using the original D&D5e weapon activity, then creates a separate dice-only damage message if the second attack hits. It never asks the GM to roll it. On Push, the player chooses the distance and SocketLib makes a request to the active GM without opening a GM dialog. The GM validates the **socket-authenticated caller** (not an untrusted ID from request data), actor ownership, item/mastery, target size, and melee range before running Foundry's forced TokenDocument movement. SocketLib returns a success/failure result to the player; rejection does not claim success. A connected GM is required only for actions affecting creatures the player cannot directly modify.
+In Foundry **Add-on Modules → Install Module → Manifest URL**, paste:
 
-## Installation for testing
+`https://github.com/questkernel/kernels-weapon-mastery/releases/latest/download/module.json`
 
-Use the files from branch `feature/questkernel-native-core` as your working module, install/enable **SocketLib**, reload the Foundry world, and enable **Kernel's Weapon Mastery**. Do **not** enable the published version and the standalone rewrite simultaneously (they have the same module ID).
+Enable SocketLib and Kernel's Weapon Mastery in your D&D5e world. If updating an existing Midi-dependent installation, use this new release, disable Midi if no other modules require it, and reload all connected clients.
 
-For live testing, verify each mastery against owned and non-owned targets, walls, large creatures, saving throws, attack mode overrides, concentration and turn transitions. The scripted checks do not replace this.
+## Notes and limitations
 
-## Ownership
+- The module is intended for D&D5e 2024 weapon mastery mechanics, not blanket combat automation, automatic damage to every attack, or automatic spell targeting.
+- Native Foundry token movement respects scene and wall constraints; forced Push can legitimately fail where movement is blocked.
+- The normal attack/damage dialog chain is optionally supplied by **QuestKernel Smart 5e Automation**.
+- If a weapon mastery does not activate, first verify actor mastery selection, a visible selected target, and the weapon's actual base item.
+- The GM must be connected for player-triggered NPC document changes.
 
-Developed as a self-contained QuestKernel module. Source and rules decisions are controlled within the QuestKernel repository.
+## Licence and support
+
+**Free to use**, subject to the supplied **QuestKernel Weapon Mastery Free Software Licence Agreement** in [LICENSE](LICENSE). This is a proprietary free-use licence, **not MIT**. There is no premium NPC extension.
+
+Issues: https://github.com/questkernel/kernels-weapon-mastery/issues

@@ -2,7 +2,7 @@
  * No external combat automation library. */
 const QKWM = globalThis.KernelsWeaponMastery = globalThis.KernelsWeaponMastery ?? {};
 QKWM.ID = "kernels-weapon-mastery";
-QKWM.VERSION = "3.0.0-dev.6";
+QKWM.VERSION = "3.0.0";
 QKWM.SOCKET = "module.kernels-weapon-mastery";
 QKWM.MASTERIES = new Set(["cleave", "graze", "nick", "push", "sap", "slow", "topple", "vex"]);
 QKWM.PHB_WEAPON_MASTERIES = Object.freeze({
@@ -317,37 +317,24 @@ async function requestOperation(ctx,mastery,target,extra={}) {
     return false;
   }
 }
-function extraDamageWeapon(item,abilityPenalty) {
-  const data=item.toObject();
-  delete data._id;
-  const current=String(data.system?.damage?.base?.bonus??"").trim();
-  const penalty=Math.max(0,abilityPenalty);
-  if(penalty) data.system.damage.base.bonus=current?`(${current}) - ${penalty}`:`-${penalty}`;
-  data.flags??={};
-  data.flags[QKWM.ID]={extraAttack:true};
-  return new CONFIG.Item.documentClass(data,{parent:item.parent});
-}
-async function rollExtra(ctx,weapon,token,roll,{noAbilityDamage=true}={}) {
-  const actorId=ctx.actor.uuid;
-  if(pendingAttacks.has(actorId)) return false;
-  const prev=[...(game.user?.targets??[])];
-  pendingAttacks.add(actorId);
-  try {
-    const offhandBonus=noAbilityDamage && ![...(ctx.actor.items??[])].some(i=>i.type==="feat"&&norm(i.system?.identifier)==="twoweaponfighting")
-      ?Math.max(0,Number(ctx.actor.system.abilities?.[chosenAbility({...ctx,item:weapon},roll)]?.mod??0)):0;
-    const temp=extraDamageWeapon(weapon,offhandBonus);
-    const activity=[...(temp.system?.activities?.values?.()??[])]
-      .find(a=>a.type==="attack"&&typeof a.rollAttack==="function");
-    if(!activity){warn("The second weapon has no native Attack activity.");return false;}
-    await token.setTarget(true,{releaseOthers:true,user:game.user});
-    const dice=await activity.rollAttack({rolls:[{options:{qkSmart5eSkipDamagePrompt:true}}]}, {configure:false});
-    if(dice?.length && success(dice[0],token)) await activity.rollDamage({}, {configure:false});
-    return !!dice?.length;
-  }finally{
-    for(const t of [...(game.user?.targets??[])]) await t.setTarget(false,{releaseOthers:false,user:game.user});
-    for(const t of prev) await t.setTarget(true,{releaseOthers:false,user:game.user});
-    pendingAttacks.delete(actorId);
-  }
+/**
+ * Nick changes the timing of a Light-weapon extra attack, not which weapon,
+ * target, or attack roll the player chooses. Show one instructional chat card
+ * per encounter turn, or once per separate free-play attack outside combat.
+ * No player dialog, auto-roll, damage application or equipment mutation.
+ */
+async function postNickReminder(actor, weapons) {
+  const names=[...new Set(weapons.map(i=>i.name))];
+  const choices=names.length ? `Eligible different Light weapon${names.length===1?"":"s"}: <strong>${names.map(safe).join(", ")}</strong>.`
+    : "Choose a different Light weapon.";
+  return ChatMessage.create({
+    speaker:ChatMessage.getSpeaker({actor}),
+    content:`<section class="qkwm-card qkwm-nick-reminder"><strong>Weapon Mastery: Nick</strong>
+      <p>You can make your Light property's extra attack <strong>as part of the Attack action</strong>, rather than using a Bonus Action (once per turn).</p>
+      <p>${choices} Select the intended target and roll that weapon's attack normally. The extra attack normally does not add your ability modifier to damage unless you have the Two-Weapon Fighting style.</p>
+      <p><em>Reminder only — QuestKernel has not rolled an attack or spent an action.</em></p>
+    </section>`
+  });
 }
 /**
  * A Cleave hit is NOT the item's normal damage action. Roll the weapon's base
@@ -500,22 +487,20 @@ async function onNativeAttack(rolls,data) {
   if(!eligible&&mastery&&setting("blockedMasteryWarning",true)) {
     debug("Mastery not selected",ctx.actor.name,ctx.item.name,mastery);
   }
-  // Light attacks with a different mastered Nick weapon also qualify.
+  // Nick is a rules reminder, NOT an automated weapon selection or attack.
+  // The qualifying Light extra attack can be made with a different weapon
+  // that has Nick, or by attacking with the Nick weapon first.
   const offhands=nickOffhands(ctx);
   const nickOptions=offhands.filter(i=>masteryFor(i)==="nick"&&allowed(ctx.actor,i,"nick"));
-  const nickEligible=(mastery==="nick"&&eligible&&offhands.length) || nickOptions.length>0;
-  if(nickEligible&&!pendingAttacks.has(ctx.actor.uuid)) {
-    const weapons=mastery==="nick"&&eligible?offhands:nickOptions;
-    if(weapons.length&&(!game.combat?.started || game.combat?.combatant?.actor?.uuid===ctx.actor.uuid) && !usedThisTurn(ctx.actor,"nick")) {
-      const choice=await choose("Nick: Light Extra Attack",weapons.map(i=>({label:i.name,value:i.id})));
-      const other=weapons.find(i=>i.id===choice);
-      if(other&&once(ctx.actor,"nick")) {
-        const enemy=selectedTarget??[...(game.user.targets??[])][0];
-        if(enemy) {
-          await detailCard(ctx.actor,"nick","Make one extra Light-weapon attack as part of your Attack action.");
-          await rollExtra(ctx,other,enemy,roll);
-        }else warn("Select a target to use the Nick extra attack.");
-      }
+  const nickEligible=light(ctx.item) && (
+    (mastery==="nick" && eligible && offhands.length>0) || nickOptions.length>0
+  );
+  if(nickEligible && !usedThisTurn(ctx.actor,"nick")
+    && (!game.combat?.started || game.combat?.combatant?.actor?.uuid===ctx.actor.uuid)) {
+    const alternatives=mastery==="nick"&&eligible?offhands:nickOptions;
+    if(alternatives.length) {
+      await postNickReminder(ctx.actor,alternatives);
+      once(ctx.actor,"nick"); // Reminder only; does not consume the in-game attack.
     }
   }
   if(!eligible) return;
@@ -593,7 +578,7 @@ QKWM.masteryAccess = (actor,item,mastery) => ({
 });
 QKWM.hasWeaponMastery = actor => actor?.type==="npc" && setting("npcWeaponMastery",false)||selections(actor).size>0;
 QKWM.native = Object.freeze({
-  dist,otherCleaveTargets,nickOffhands,success,weaponKeys,masteryFor,allowed,rollExtra
+  dist,otherCleaveTargets,nickOffhands,success,weaponKeys,masteryFor,allowed,postNickReminder
 });
 globalThis.QKA = globalThis.QKA ?? {};
 globalThis.QKA.weaponMastery = QKWM;

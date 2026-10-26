@@ -1,5 +1,20 @@
 # Kernel's Weapon Mastery — Changelog
 
+## 3.0.0 — Standalone native combat release (26 October 2026)
+
+- **Removed Midi-QOL completely**: all eight mastery handlers use D&D5e 6 and Foundry v14 native attack rolls, damage cards, saves, Active Effects and movement.
+- **SocketLib is the only required module**, for authenticated GM-side updates to NPC HP, effects and movement. QuestKernel Smart 5e Automation is optional.
+- **Nick is now a chat-only reminder** when a qualifying Light-weapon attack occurs. It names available different Light weapons and explains action economy and damage modifiers. No automatic weapon selection, attack, damage or extra-action usage.
+- Cleave: player selects a legal second target and makes a separate native attack, with a distinct weapon-dice-only damage card after a hit. Once per combat turn and repeatable on independent attacks outside combat.
+- Push: player chooses 5/10 feet or Cancel, and core Foundry v14 collision-aware movement returns success/failure. No GM confirmation dialog.
+- Graze, Sap, Slow, Topple and Vex use QuestKernel-native D&D5e damage, saves and effect resolution.
+- NPC mastery remains optional **and is included with the free module**, not gated behind Patreon.
+- Added comprehensive updated README, revised module page/wiki source and regression checks.
+- **Breaking change:** requires Foundry 14.369+, D&D5e 6.0+, and SocketLib 1.1.4+. Midi-QOL is neither required nor a fallback.
+- Licensed free-to-use under the included QuestKernel Free Software Licence, not MIT.
+
+
+
 ## 3.0.0-dev.6 — Cleave/Nick repeat correctly outside combat
 
 - Fixed free-play mastery tracking: `game.time.worldTime` does not advance for each attack, so the former free-play turn key permanently blocked repeated Cleave attempts.

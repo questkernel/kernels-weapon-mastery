@@ -146,8 +146,6 @@ async function run(){
   assert.equal(js("success")({total:12},targetToken),false);
   assert.equal(js("sizeAllowed")(actor,foe),true);
   assert.deepEqual(Array.from(js("otherCleaveTargets")({token:mainToken,item},targetToken)).map(t=>t.id),["second"]);
-  const opts=js("extraDamageWeapon")(item,4);
-  assert.equal(opts.data.system.damage.base.bonus,"(1) - 4","No positive ability damage in extra attacks");
   const greataxe={system:{damage:{base:{number:1,denomination:12,bonus:"99",types:["slashing"]}}}};
   assert.equal(js("cleaveDiceFormula")(greataxe,{isCritical:false}),"1d12","Greataxe Cleave is dice-only");
   assert.equal(js("cleaveDiceFormula")(greataxe,{isCritical:true}),"2d12","Critical Greataxe Cleave doubles dice");
@@ -220,9 +218,21 @@ async function run(){
   actor.items=[item,off];
   selection=off.id;
   await js("onNativeAttack")([{options:{mastery:"vex",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
-  assert.equal(extraAttacks,1,"Nick performs its extra native attack");
-  assert.equal(extraDamages,1,"Nick uses native damage activity");
-  assert.equal(extraBonus,"(1) - 4","Nick excludes positive ability modifier");
+  assert.equal(extraAttacks,0,"Nick never automatically makes another attack");
+  assert.equal(extraDamages,0,"Nick never automatically rolls damage");
+  assert.ok(messages.at(-1).content.includes("Weapon Mastery: Nick"),"Nick publishes a chat reminder");
+  assert.ok(messages.at(-1).content.includes("Dagger"),"Reminder names a different equipped Light weapon");
+  assert.ok(messages.at(-1).content.includes("normally does not add your ability modifier"),"Reminder explains damage modifier rules");
+  assert.ok(!dialogs.includes("Nick: Light Extra Attack"),"Nick never opens a weapon selection dialog");
+  const nickCount=()=>messages.filter(m=>m.content?.includes("Weapon Mastery: Nick")).length;
+  const sameTurnNick=nickCount();
+  await js("onNativeAttack")([{options:{mastery:"vex",ability:"dex"},total:6,isSuccess:false}],{subject:activity});
+  assert.equal(nickCount(),sameTurnNick,"Nick reminder appears only once per combat turn, including on misses");
+  game.combat.turn++;
+  await js("onNativeAttack")([{options:{mastery:"vex",ability:"dex"},total:6,isSuccess:false}],{subject:activity});
+  assert.equal(nickCount(),sameTurnNick+1,"Nick reminder can appear on the next combat turn");
+  assert.equal(extraAttacks,0,"Nick reminders never roll attacks or damage");
+  game.combat.turn=0;
   // Player sees Push dialog locally; SocketLib returns GM-confirmed movement.
   game.user=player;
   player.targets.clear();player.targets.add(targetToken);
@@ -316,11 +326,14 @@ async function run(){
   actor.items=[item,off];
   item.system.mastery="vex";
   selection=off.id;
-  const freeNickBefore=extraAttacks;
+  const freeNickBefore=messages.filter(m=>m.content?.includes("Weapon Mastery: Nick")).length;
+  const freeExtraAttacksBefore=extraAttacks;
   for(let n=0;n<2;n++) {
     await js("onNativeAttack")([{options:{mastery:"vex",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
   }
-  assert.equal(extraAttacks,freeNickBefore+2,"Nick can trigger on separate attacks outside combat");
+  const freeNickAfter=messages.filter(m=>m.content?.includes("Weapon Mastery: Nick")).length;
+  assert.equal(freeNickAfter,freeNickBefore+2,"Nick posts a reminder on independent out-of-combat attacks");
+  assert.equal(extraAttacks,freeExtraAttacksBefore,"Repeated reminders never automate attacks");
   actor.items=[item];
   item.system.mastery="cleave";
   selection=nextToken.document.uuid;
