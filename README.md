@@ -1,3 +1,17 @@
+
+[![QuestKernel](https://img.shields.io/badge/QuestKernel-Website-6f42c1?style=flat-square&logo=googlechrome&logoColor=white)](https://questkernel.co.uk)
+[![YouTube](https://img.shields.io/badge/QuestKernel-YouTube-FF0000?style=flat-square&logo=youtube&logoColor=white)](https://www.youtube.com/@gingergruff)
+[![GitHub Release](https://img.shields.io/github/v/release/questkernel/kernels-weapon-mastery?style=flat-square&label=Latest%20Release&color=22c55e)](https://github.com/questkernel/kernels-weapon-mastery/releases/latest)
+
+[![Foundry VTT](https://img.shields.io/badge/Foundry%20VTT-14.369-orange?style=flat-square)](https://foundryvtt.com/)
+[![D&D5e](https://img.shields.io/badge/D%26D5e-6.0.6-b22222?style=flat-square)](https://github.com/foundryvtt/dnd5e)
+[![SocketLib](https://img.shields.io/badge/SocketLib-1.1.4%2B-5865F2?style=flat-square)](https://github.com/manuelVo/foundryvtt-socketlib)
+
+[![Weapon Masteries](https://img.shields.io/badge/2024%20Masteries-8%2F8-gold?style=flat-square)](https://github.com/questkernel/kernels-weapon-mastery)
+[![NPC Support](https://img.shields.io/badge/NPC%20Mastery-Included-blueviolet?style=flat-square)](https://github.com/questkernel/kernels-weapon-mastery)
+[![Licence](https://img.shields.io/badge/Licence-Free%20to%20Use-00897B?style=flat-square)](https://github.com/questkernel/kernels-weapon-mastery/blob/main/LICENSE)
+[![Issues](https://img.shields.io/github/issues/questkernel/kernels-weapon-mastery?style=flat-square&label=Issues&color=blue)](https://github.com/questkernel/kernels-weapon-mastery/issues)
+
 # Kernel's Weapon Mastery
 
 **Standalone, native 2024 D&D 5e weapon masteries for Foundry VTT v14.**
