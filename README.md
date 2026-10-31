@@ -1,8 +1,16 @@
+[![QuestKernel](https://img.shields.io/badge/QuestKernel-Website-7C3AED?style=for-the-badge&logo=googlechrome&logoColor=white)](https://questkernel.co.uk)
+[![YouTube](https://img.shields.io/badge/YouTube-QuestKernel-EA3323?style=for-the-badge&logo=youtube&logoColor=white)](https://www.youtube.com/@gingergruff)
+[![Foundry VTT](https://img.shields.io/badge/Foundry_VTT-14.369%2B-E97128?style=for-the-badge)](https://foundryvtt.com/)
+[![D&D 5e](https://img.shields.io/badge/D%26D_5e-6.0.6-B22222?style=for-the-badge)](https://github.com/foundryvtt/dnd5e)
+[![SocketLib](https://img.shields.io/badge/SocketLib-1.1.4%2B-5865F2?style=for-the-badge)](https://github.com/manuelVo/foundryvtt-socketlib)
+[![Midi-QOL](https://img.shields.io/badge/Midi--QOL-Not_Required-178F63?style=for-the-badge)](https://github.com/questkernel/kernels-weapon-mastery#requirements)
+[![Licence](https://img.shields.io/badge/Licence-Free_Use_%7C_Proprietary-64748B?style=for-the-badge)](LICENSE)
+
 # Kernel's Weapon Mastery
 
 **Standalone, native 2024 D&D 5e weapon masteries for Foundry VTT v14.**
 
-All eight PHB masteries work through the **Foundry v14 / D&D5e 6** combat APIs, with no Midi-QOL integration, combat automation framework, or Patreon gate. SocketLib is the only required module, solely for authorised GM-side NPC movement, HP and Active Effect changes.
+All eight 2024 PHB weapon masteries use **Foundry v14 and D&D5e 6 native APIs**. No Midi-QOL dependency, combat automation framework or Patreon entitlement is required. SocketLib is the only required module; it executes authorised GM-side changes to tokens, HP and Active Effects.
 
 ## Requirements
 
@@ -19,11 +27,25 @@ All eight PHB masteries work through the **Foundry v14 / D&D5e 6** combat APIs, 
 | **Cleave** | On a hit, the attacking player chooses a second eligible creature within 5 feet of the original target and within weapon reach. QuestKernel rolls the extra attack with the actual weapon. **On a hit, a separate D&D5e damage card uses weapon dice only, with no flat damage modifiers**. Critical hits double the dice. Includes allies in the available targets; choosing an ally is entirely voluntary. |
 | **Graze** | On an attack miss, applies the attacking ability modifier (minimum zero) as weapon-type damage. The GM client authorises any change to NPC HP. |
 | **Nick** | Posts an **immediate informational chat reminder** when a mastered Nick weapon attacks, before the ordinary damage dialog—even if no other Light weapon is currently equipped. The player chooses a different Light weapon and target, and rolls it normally. **No weapon choice dialog, second attack roll, damage roll or automatic action use.** Once per combat turn; repeatable for separate attacks outside combat. |
-| **Push** | The attacking player selects 5 feet, 10 feet or Cancel. With GM-approved movement enabled, the GM client attempts collision-aware native Foundry token movement. Blocked movement is reported, not silently forced. |
+| **Push** | The attacking player chooses **5 ft**, **10 ft** or **Cancel** after a qualifying hit. The GM client executes a single native, collision-aware token movement. Push uses **whole grid squares only**; incompatible scene scales and blocked movement display an explicit warning instead of silently moving a fraction of a square. |
 | **Sap** | Applies a native effect imposing disadvantage on the next attack until consumed or expired. |
 | **Slow** | Applies a native Active Effect reducing movement speeds by 10 feet for the effect duration. |
 | **Topple** | Requests the target's Constitution saving throw against 8 + proficiency bonus + attack ability modifier; a failure applies Prone when automatic conditions are enabled. |
 | **Vex** | Creates a target-specific native advantage effect for the attacker's next attack against that creature. |
+
+## Push and scene grid scale
+
+A Push must cover **an exact whole number of grid squares**. It never rounds a shorter Push up to a longer distance or moves part of a square.
+
+| Scene grid distance | Push 5 ft | Push 10 ft |
+| --- | --- | --- |
+| **5 ft per square** | 1 square | 2 squares |
+| **10 ft per square** | Rejected with an explanatory toast | 1 square |
+| **Over 10 ft per square** | Rejected | Rejected |
+
+On a scene using more than 10 ft per square (for example, Otari at **50 ft per square**), the player sees **“Push failed as grid scale exceeds 10ft.”** On a 10-ft grid, attempting a 5-ft Push reports that the chosen distance is smaller than one square. Other grid scales must divide the selected Push distance exactly.
+
+Valid movement is carried out by Foundry's native `TokenDocument.move()`, respecting wall and terrain constraints. If core movement is blocked, the module reports the failure. It does not teleport the token or force movement through walls.
 
 ## How to enable mastery
 
@@ -52,11 +74,13 @@ For a player character, open the D&D5e sheet's **Configure Weapon Proficiencies 
 
 ## Installation
 
-In Foundry **Add-on Modules → Install Module → Manifest URL**, paste:
+For the **latest packaged release**, open Foundry **Add-on Modules → Install Module → Manifest URL** and paste:
 
 `https://github.com/questkernel/kernels-weapon-mastery/releases/latest/download/module.json`
 
-Enable SocketLib and Kernel's Weapon Mastery in your D&D5e world. If updating an existing Midi-dependent installation, use this new release, disable Midi if no other modules require it, and reload all connected clients.
+Enable SocketLib and Kernel's Weapon Mastery in your D&D5e world. The newest `main` source can be ahead of the downloadable release; the manifest above always installs the **latest GitHub release**, not automatically the newest commit on `main`.
+
+For the current source, see [the main branch](https://github.com/questkernel/kernels-weapon-mastery/tree/main) and [CHANGELOG.md](CHANGELOG.md). If upgrading from the older Midi-dependent version, Midi-QOL is no longer required by Weapon Mastery. Do not disable Midi-QOL if other modules still depend on it.
 
 ## Notes and limitations
 
@@ -68,6 +92,6 @@ Enable SocketLib and Kernel's Weapon Mastery in your D&D5e world. If updating an
 
 ## Licence and support
 
-**Free to use**, subject to the supplied **QuestKernel Weapon Mastery Free Software Licence Agreement** in [LICENSE](LICENSE). This is a proprietary free-use licence, **not MIT**. There is no premium NPC extension.
+**Free to use**, including NPC masteries and paid GM sessions, under the [QuestKernel Weapon Mastery Free Software Licence Agreement](LICENSE). The repository is public and source-readable, but this is **proprietary free-use software, not MIT or an open-source licence**. Modification, redistribution and derivative works are restricted by the licence. There is no premium NPC extension.
 
 Issues: https://github.com/questkernel/kernels-weapon-mastery/issues
