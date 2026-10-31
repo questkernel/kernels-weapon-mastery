@@ -265,6 +265,23 @@ async function run(){
   assert.ok(snapCalls.length,"Uses Foundry's TokenDocument snapping");
   assert.equal(targetToken.document.x,300,"Unobstructed Push moves 10 feet");
 
+  // Regression based on the exported Otari scene (100 px grid, 50 ft/cell,
+  // zero walls). Both distances are fractions of a grid square. Snapping
+  // either destination would erase or distort the movement.
+  context.canvas.scene.grid.distance=50;
+  for(const [feet,pixels] of [[5,10],[10,20]]) {
+    targetToken.document.x=100;
+    const calls=moveCalls.length, snaps=snapCalls.length;
+    const town=await js("pushToken")(mainToken,targetToken,feet);
+    assert.equal(town.ok,true,`Otari-style ${feet}-ft Push moves`);
+    assert.equal(targetToken.document.x,100+pixels,`Otari-style ${feet}-ft Push preserves physical distance`);
+    assert.equal(moveCalls.length,calls+1,"Town Push still uses one Foundry native movement");
+    assert.equal(moveCalls.at(-1).position.snapped,false,"Fractional-cell Push must not declare snapped waypoint");
+    assert.equal(snapCalls.length,snaps,"Fractional-cell Push must not call the snapping API");
+    assert.equal(moveCalls.at(-1).options.constrainOptions.ignoreWalls,false,"Town Push still respects walls");
+  }
+  context.canvas.scene.grid.distance=5;
+
   // When Foundry constrains a single 10-foot path, it owns the clipped result.
   targetToken.document.x=100;
   wallAtX=200;
