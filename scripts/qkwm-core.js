@@ -351,17 +351,51 @@ async function requestOperation(ctx,mastery,target,extra={}) {
   };
   if(game.user?.isGM) return doGMOperation(data,game.user.id);
   if(!masterySocket) {
+    if(mastery==="push") return {ok:false,reason:"socketlib-not-initialized"};
     warn("SocketLib bridge unavailable. Check that SocketLib is active.");
     return false;
   }
   try {
-    // Player waits for the authoritative result from the GM's native movement/effect operation.
-    return await masterySocket.executeAsGM("resolveMastery",data) === true;
+    // The GM owns the movement operation. Push carries a reason back to
+    // the attacking player's UI instead of returning an opaque false.
+    const response=await masterySocket.executeAsGM("resolveMastery",data);
+    if(mastery==="push")
+      return response && typeof response==="object" && typeof response.ok==="boolean"
+        ? response : {ok:response===true,reason:"unexpected-gm-response"};
+    return response===true;
   } catch(error) {
     console.error("QKWM | GM mastery request failed",error);
+    if(mastery==="push") return {ok:false,reason:"socketlib-remote-error"};
     ui.notifications?.warn?.("Weapon Mastery: GM action failed. Check the GM console.");
     return false;
   }
+}
+function pushFailureText(reason) {
+  const reasons={
+    "gm-identity-unavailable":"The GM could not verify this request.",
+    "actor-weapon-or-target-unavailable-on-gm":"The GM could not resolve the attacker, weapon or target on this scene.",
+    "requester-is-not-authorized":"The requester does not own the attacking actor.",
+    "mastery-not-authorized-on-weapon":"The attacking actor cannot use this weapon's mastery.",
+    "weapon-does-not-have-requested-mastery":"This weapon does not have Push mastery.",
+    "duplicate-or-invalid-request":"This Push request was invalid or already processed.",
+    "target-too-large":"This creature is too large to push.",
+    "automatic-push-disabled":"Automatic Push movement is disabled in module settings.",
+    "attacking-token-not-on-gm-canvas":"The GM cannot find the attacking token on their active scene.",
+    "weapon-range-unavailable":"The weapon's attack range is unavailable.",
+    "target-outside-weapon-range":"The target is outside this weapon's attack range.",
+    "invalid-push-distance":"The requested Push distance was invalid.",
+    "invalid-movement-request":"The Push movement request was invalid.",
+    "movement-api-unavailable":"Foundry's token movement API is unavailable for this target.",
+    "token-position-unavailable":"The attacker or target position is unavailable.",
+    "tokens-overlap":"The attacker and target occupy the same centre.",
+    "no-available-grid-displacement":"No new grid position is available in the Push direction.",
+    "blocked-by-movement-engine":"Foundry stopped the movement, potentially due to walls, surfaces or another movement restriction.",
+    "movement-exception":"Foundry raised an error while attempting to move the token. Check the GM console.",
+    "socketlib-not-initialized":"SocketLib has not initialized.",
+    "socketlib-remote-error":"SocketLib could not complete the request on the GM client.",
+    "unexpected-gm-response":"The GM returned an unexpected Push result."
+  };
+  return reasons[reason]??"The GM could not complete the movement.";
 }
 /**
  * Nick changes the timing of a Light-weapon extra attack, not which weapon,
@@ -603,12 +637,17 @@ async function onNativeAttack(rolls,data,{nickHandled=false}={}) {
       {label:"Push 5 feet",value:5}
     ]);
     if([5,10].includes(feet)) {
-      const moved=setting("autoMovePush",true)
-        ? await requestOperation(ctx,"push",selectedTarget,{feet}):false;
+      const result=setting("autoMovePush",true)
+        ? await requestOperation(ctx,"push",selectedTarget,{feet})
+        : {ok:false,reason:"automatic-push-disabled"};
+      const moved=result?.ok===true;
       await detailCard(ctx.actor,"push",moved
         ?`${label(selectedTarget)} pushed by native Foundry movement (up to ${feet} ft).`
-        :`Push could not move ${label(selectedTarget)}. GM may move the target manually.`);
-      if(!moved) ui.notifications?.warn?.("Push was blocked or rejected; token was not moved.");
+        :`Push could not move ${label(selectedTarget)}: ${pushFailureText(result?.reason)}`);
+      if(!moved) {
+        console.warn("QKWM | Push rejected", {reason:result?.reason??"unknown",feet});
+        ui.notifications?.warn?.(`Push: ${pushFailureText(result?.reason)} [${result?.reason??"unknown"}]`);
+      }
     }
   }else if(mastery==="sap"||mastery==="slow"||mastery==="vex") {
     const requested=await requestOperation(ctx,mastery,selectedTarget);
