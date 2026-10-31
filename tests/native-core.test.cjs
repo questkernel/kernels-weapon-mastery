@@ -75,7 +75,7 @@ const targetToken={id:"target",actor:foe,center:{x:150,y:50},document:{
   },
   async move(p,options){
     moveCalls.push({position:p,options});
-    if(this.x>=wallAtX || !moveResult) {
+    if((wallAtX!==null && this.x>=wallAtX) || !moveResult) {
       if(partialMove) this.x+=50; // Wall stops an attempted 10-foot Push after 2.5 feet.
       return false;
     }
