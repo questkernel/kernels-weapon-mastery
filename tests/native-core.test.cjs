@@ -20,7 +20,7 @@ const messages=[];
 let number=0, damageApplied=[],effects=[],conditions=[],saveDC=0;
 let selection=null,extraAttacks=0,extraDamages=0,extraBonus="";
 let cleaveAttacks=0,cleaveDamageCards=[],cleaveOutcome={isSuccess:true,total:18,isCritical:false};
-let moveResult=true,moveCalls=[],socketCalls=[],warnings=[],dialogs=[];
+let moveResult=true,partialMove=false,moveCalls=[],snapCalls=[],socketCalls=[],warnings=[],dialogs=[];
 const socketHandlers={};
 const gm={id:"gm",active:true,isGM:true};
 const player={id:"player",active:true,isGM:false,targets:new Set()};
@@ -69,9 +69,16 @@ const foe={uuid:"Actor.foe",name:"Hidden Monster",type:"npc",hasPlayerOwner:fals
 const mainToken={id:"main",actor,center:{x:50,y:50},document:{uuid:"Scene.a.Token.main",x:0,y:0,hidden:false}};
 const targetToken={id:"target",actor:foe,center:{x:150,y:50},document:{
   uuid:"Scene.a.Token.target",x:100,y:0,hidden:false,
+  getSnappedPosition(p){
+    snapCalls.push({...p});
+    return {x:Math.round(p.x/100)*100,y:Math.round(p.y/100)*100};
+  },
   async move(p,options){
     moveCalls.push({position:p,options});
-    if(!moveResult) return false;
+    if(!moveResult) {
+      if(partialMove) this.x+=50; // Wall stops an attempted 10-foot Push after 2.5 feet.
+      return false;
+    }
     Object.assign(this,p);return true;
   }
 },checkCollision:()=>false};
@@ -245,9 +252,12 @@ async function run(){
   assert.equal(moveCalls.length,beforeMoves+1,"Player confirmation performs a real native move");
   assert.equal(socketCalls.at(-1).name,"resolveMastery","Player goes through SocketLib");
   assert.equal(socketCalls.at(-1).payload.feet,10,"Selected Push distance passed to GM");
-  assert.equal(moveCalls.at(-1).position.forced,true,"Forced move, not ordinary drag");
-  assert.equal(moveCalls.at(-1).options.constrainOptions.ignoreWalls,false,"Wall collisions respected");
-  assert.equal(moveCalls.at(-1).options.constrainOptions.ignoreTokens,false,"Token collisions respected");
+  assert.equal(moveCalls.at(-1).position.forced,undefined,"No obsolete forced waypoint flag");
+  assert.equal(moveCalls.at(-1).position.snapped,true,"Foundry receives a snapped waypoint");
+  assert.equal(moveCalls.at(-1).options.constrainOptions.ignoreWalls,false,"Foundry wall collisions respected");
+  assert.equal(moveCalls.at(-1).options.constrainOptions.ignoreCost,true,"Forced displacement is not movement-cost limited");
+  assert.equal(moveCalls.at(-1).options.constrainOptions.ignoreTokens,undefined,"No invented token-collision option");
+  assert.ok(snapCalls.length,"Use native TokenDocument snapping instead of a generic grid point");
   assert.equal(targetToken.document.x,300,"Target moved exactly two squares by GM native move");
   selection=5;
   moveResult=false;
@@ -257,7 +267,18 @@ async function run(){
   assert.equal(targetToken.document.x,100,"Core rejection must not update token coordinates");
   assert.ok(warnings.length>prevWarnings,"Blocked Push warns the player");
   assert.equal(socketCalls.at(-1).payload.feet,5,"Player can select 5 ft");
+  // Native movement can report false when a wall clips the path after displacement.
+  // It should count as a successful partial Push without bypassing collision.
+  partialMove=true;
+  targetToken.document.x=100;
+  const partial=await js("pushToken")(mainToken,targetToken,10);
+  assert.equal(partial,true,"Native wall-clipped displacement counts as a partial Push");
+  assert.equal(targetToken.document.x,150,"Partial movement uses only the native result");
+  partialMove=false;
   moveResult=true;
+  const staleVisual={...targetToken,center:{x:900,y:900}};
+  assert.equal(js("center")(staleVisual).x,200,
+    "Push uses committed document coordinates, not an in-flight visual token centre");
   selection=false; // cancellation must not send an operation
   const callsBeforeCancel=socketCalls.length;
   await js("onNativeAttack")([{options:{mastery:"push",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
