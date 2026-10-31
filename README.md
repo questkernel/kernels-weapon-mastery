@@ -1,3 +1,4 @@
+[![Latest release](https://img.shields.io/github/v/release/questkernel/kernels-weapon-mastery?display_name=tag&style=for-the-badge&color=22C55E)](https://github.com/questkernel/kernels-weapon-mastery/releases/latest)
 [![QuestKernel](https://img.shields.io/badge/QuestKernel-Website-7C3AED?style=for-the-badge&logo=googlechrome&logoColor=white)](https://questkernel.co.uk)
 [![YouTube](https://img.shields.io/badge/YouTube-QuestKernel-EA3323?style=for-the-badge&logo=youtube&logoColor=white)](https://www.youtube.com/@gingergruff)
 [![Foundry VTT](https://img.shields.io/badge/Foundry_VTT-14.369%2B-E97128?style=for-the-badge)](https://foundryvtt.com/)
@@ -78,9 +79,9 @@ For the **latest packaged release**, open Foundry **Add-on Modules → Install M
 
 `https://github.com/questkernel/kernels-weapon-mastery/releases/latest/download/module.json`
 
-Enable SocketLib and Kernel's Weapon Mastery in your D&D5e world. The newest `main` source can be ahead of the downloadable release; the manifest above always installs the **latest GitHub release**, not automatically the newest commit on `main`.
+Enable SocketLib and Kernel's Weapon Mastery in your D&D5e world. **Latest packaged release: [v3.0.1](https://github.com/questkernel/kernels-weapon-mastery/releases/tag/v3.0.1).** The manifest above fetches the latest GitHub release, including the matching versioned ZIP.
 
-For the current source, see [the main branch](https://github.com/questkernel/kernels-weapon-mastery/tree/main) and [CHANGELOG.md](CHANGELOG.md). If upgrading from the older Midi-dependent version, Midi-QOL is no longer required by Weapon Mastery. Do not disable Midi-QOL if other modules still depend on it.
+For the source and change history, see [main](https://github.com/questkernel/kernels-weapon-mastery/tree/main) and [CHANGELOG.md](CHANGELOG.md). If upgrading from the older Midi-dependent version, Midi-QOL is no longer required by Weapon Mastery. Do not disable Midi-QOL if other modules still depend on it.
 
 ## Notes and limitations
 
