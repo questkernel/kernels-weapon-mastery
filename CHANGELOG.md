@@ -1,5 +1,13 @@
 # Kernel's Weapon Mastery — Changelog
 
+## 3.0.1-dev.6 — Whole-square Push only (development)
+
+- Replaced dev.5's unintended fractional-cell Push displacement. **Push may move only complete grid squares and must never round a shorter movement upward.**
+- On 5ft grids, Push 5ft = one square and Push 10ft = two squares; on 10ft grids, Push 5ft is rejected with an explanatory player toast and Push 10ft = one square.
+- On scenes with grid distances greater than 10ft (including Otari's 50ft grid), both Push distances are rejected without attempting any movement, with the exact player toast: “Push failed as grid scale exceeds 10ft.”
+- If the selected distance does not resolve to whole grid squares, reject it with an explicit reason. Keep a single native Foundry movement operation and its wall constraints for valid moves.
+- Revised regression tests cover the 5ft-on-10ft rejection, 10ft-on-10ft movement, 5ft/10ft-on-50ft rejection and actual toast contents; syntax and tests passed on RIG. Live multiplayer test still outstanding.
+
 ## 3.0.1-dev.5 — Push on 50-ft and other large-scale scene grids (development)
 
 - Reproduced the failure using the exported Otari scene's settings: 100 px cells, 50 feet per cell, no scene walls or movement regions.
