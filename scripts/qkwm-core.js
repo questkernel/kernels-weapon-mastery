@@ -231,10 +231,16 @@ async function pushToken(source,target,feet) {
   const distance=Number(feet)/unitFeet()*gridSize();
   const from={x:Number(doc._source?.x??doc.x),y:Number(doc._source?.y??doc.y)};
   const requested={x:from.x+dx/scale*distance,y:from.y+dy/scale*distance};
-  // BaseToken snapping honours the scene's grid type and token dimensions.
-  const to=doc.getSnappedPosition?.(requested)??requested;
-  const waypoint={x:to.x,y:to.y,snapped:true};
-  if(Math.hypot(to.x-from.x,to.y-from.y)<0.5) return rejected("no-available-grid-displacement");
+  // A tactical scene might have 5 ft per cell, while an overland/town map
+  // may use 50 ft per cell (Otari). A 5/10-ft Push must still move its true
+  // physical distance. Snapping a fractional-cell Push erases that movement.
+  const cells=Number(feet)/unitFeet();
+  const wholeCells=Math.abs(cells-Math.round(cells))<1e-6;
+  const snapped=wholeCells && typeof doc.getSnappedPosition==="function";
+  const to=snapped ? doc.getSnappedPosition(requested) : requested;
+  const waypoint={x:Math.round(to.x),y:Math.round(to.y),snapped};
+  if(Math.hypot(waypoint.x-from.x,waypoint.y-from.y)<0.5)
+    return rejected("no-available-grid-displacement");
   try {
     const completed=await doc.move(waypoint,{
       constrainOptions:{ignoreWalls:false,ignoreCost:true},
