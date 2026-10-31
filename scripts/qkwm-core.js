@@ -2,7 +2,7 @@
  * No external combat automation library. */
 const QKWM = globalThis.KernelsWeaponMastery = globalThis.KernelsWeaponMastery ?? {};
 QKWM.ID = "kernels-weapon-mastery";
-QKWM.VERSION = "3.0.1-dev.3";
+QKWM.VERSION = "3.0.1-dev.4";
 QKWM.SOCKET = "module.kernels-weapon-mastery";
 QKWM.MASTERIES = new Set(["cleave", "graze", "nick", "push", "sap", "slow", "topple", "vex"]);
 QKWM.PHB_WEAPON_MASTERIES = Object.freeze({
@@ -65,9 +65,17 @@ function allowed(actor, item, mastery) {
   return [...weaponKeys(item)].some(key => selected.has(key));
 }
 function findToken(actor) {
-  return canvas.tokens?.controlled?.find?.(t => t.actor?.uuid === actor.uuid)
-    ?? actor.getActiveTokens?.(false, false)?.find?.(t => t.actor?.uuid === actor.uuid)
-    ?? canvas.tokens?.placeables?.find?.(t => t.actor?.uuid === actor.uuid);
+  // Resolve the actual attacking token when the native attack begins.
+  // A linked actor can have multiple tokens: choosing the first active token
+  // would move its target in the wrong direction.
+  if(!actor) return null;
+  const tokens=(canvas.tokens?.placeables??[]).filter(t=>t.actor?.uuid===actor.uuid);
+  const specific=actor.token?.object;
+  if(specific && tokens.includes(specific)) return specific; // Synthetic/token actor.
+  const selected=tokens.filter(t=>t.controlled);
+  if(selected.length===1) return selected[0];
+  if(selected.length>1) return null; // Ambiguous attacker, not an arbitrary choice.
+  return tokens.length===1 ? tokens[0] : null;
 }
 function tokenByUuid(uuid) {
   return canvas.tokens?.placeables?.find?.(t => t.document?.uuid === uuid) ?? null;
@@ -76,16 +84,14 @@ function unitFeet() { return Number(canvas.scene?.grid?.distance ?? 5) || 5; }
 function gridSize() { return Number(canvas.grid?.size ?? 100) || 100; }
 function center(token) {
   const doc=token?.document??token;
-  // Animated token.center is a rendering coordinate, not necessarily the
-  // committed position used by Foundry's movement and collision engine.
   const committed=doc?._source??doc;
-  if(Number.isFinite(Number(committed?.x)) && Number.isFinite(Number(committed?.y))) {
-    return {
-      x:Number(committed.x)+Number(committed.width??doc?.width??1)*gridSize()/2,
-      y:Number(committed.y)+Number(committed.height??doc?.height??1)*gridSize()/2
-    };
-  }
-  return token?.center??null;
+  if(!Number.isFinite(Number(committed?.x)) || !Number.isFinite(Number(committed?.y))) return null;
+  // Foundry's own token geometry also handles non-square token shapes.
+  if(typeof doc.getCenterPoint==="function") return doc.getCenterPoint(committed);
+  return {
+    x:Number(committed.x)+Number(committed.width??doc?.width??1)*gridSize()/2,
+    y:Number(committed.y)+Number(committed.height??doc?.height??1)*gridSize()/2
+  };
 }
 function dist(a,b) {
   const p=center(a), q=center(b);
@@ -94,18 +100,6 @@ function dist(a,b) {
   const halfH=(Number(ad?.height??1)+Number(bd?.height??1))*gridSize()/2;
   const gap=Math.max(0,Math.abs(p.x-q.x)-halfW,Math.abs(p.y-q.y)-halfH);
   return (Math.ceil(gap/gridSize())+1)*unitFeet();
-}
-function pushWeaponRange(item) {
-  const range=item?.system?.range??{};
-  const kind=item?.system?.attackType??CONFIG.DND5E?.weaponTypeMap?.[item?.system?.type?.value];
-  // The Heavy Crossbow is ranged, not a 5-foot melee weapon. D&D5e's
-  // weapon data provides the attack range and reach separately.
-  if(kind==="ranged") {
-    const long=Number(range.long??range.value);
-    return Number.isFinite(long)&&long>0 ? long : null;
-  }
-  const reach=Number(range.reach);
-  return Number.isFinite(reach)&&reach>0 ? reach : hasProperty(item,"rch") ? 10 : 5;
 }
 function reach(item) { return hasProperty(item,"rch") ? 10 : 5; }
 function isDead(token) {
@@ -219,66 +213,50 @@ function sizeAllowed(a,b) {
   const y=sizes.indexOf(b?.system?.traits?.size??"med");
   return x>=0 && y>=0 && y<=x+1;
 }
-/** Push one grid-step at a time with Foundry's native constrained movement.
- * A 10-foot Push can therefore stop after 5 feet when the next square is
- * blocked. Neither step ever bypasses collision by using document.update.
+/** Push the struck token away from the attacking token.
+ * Foundry owns wall/terrain constraints and movement completion. No separate
+ * collision checks, manual stepping or direct coordinate updates.
  */
 async function pushToken(source,target,feet) {
-  const failed=(reason)=>({ok:false,reason});
-  if(!source || !target || ![5,10].includes(Number(feet))) return failed("invalid-movement-request");
+  const rejected=reason=>({ok:false,reason});
+  if(!source || !target || ![5,10].includes(Number(feet)))
+    return rejected("invalid-movement-request");
   const doc=target.document;
-  if(typeof doc?.move!=="function") return failed("movement-api-unavailable");
-  const src=center(source), now=center(target);
-  if(!src || !now) return failed("token-position-unavailable");
-  const dx=now.x-src.x, dy=now.y-src.y;
-  const dominant=Math.max(Math.abs(dx),Math.abs(dy));
-  if(dominant<1) return failed("tokens-overlap");
-  const stepPixels=5/unitFeet()*gridSize();
-  const steps=Number(feet)/5;
-  let movedSteps=0, lastReason="blocked-by-movement-engine";
-  for(let step=0;step<steps;step++) {
-    const here=center(target);
-    if(!here) return movedSteps ? {ok:true,reason:"partially-moved"} : failed("token-position-unavailable");
-    const requested={
-      x:here.x+(dx/dominant)*stepPixels-Number(doc.width??1)*gridSize()/2,
-      y:here.y+(dy/dominant)*stepPixels-Number(doc.height??1)*gridSize()/2
+  if(typeof doc?.move!=="function") return rejected("movement-api-unavailable");
+  const origin=center(source), position=center(target);
+  if(!origin || !position) return rejected("token-position-unavailable");
+  const dx=position.x-origin.x, dy=position.y-origin.y;
+  const scale=Math.max(Math.abs(dx),Math.abs(dy));
+  if(scale<1) return rejected("tokens-overlap");
+  const distance=Number(feet)/unitFeet()*gridSize();
+  const from={x:Number(doc._source?.x??doc.x),y:Number(doc._source?.y??doc.y)};
+  const requested={x:from.x+dx/scale*distance,y:from.y+dy/scale*distance};
+  // BaseToken snapping honours the scene's grid type and token dimensions.
+  const to=doc.getSnappedPosition?.(requested)??requested;
+  const waypoint={x:to.x,y:to.y,snapped:true};
+  if(Math.hypot(to.x-from.x,to.y-from.y)<0.5) return rejected("no-available-grid-displacement");
+  try {
+    const completed=await doc.move(waypoint,{
+      constrainOptions:{ignoreWalls:false,ignoreCost:true},
+      autoRotate:false,showRuler:false
+    });
+    const after={x:Number(doc._source?.x??doc.x),y:Number(doc._source?.y??doc.y)};
+    const travelled=Math.hypot(after.x-from.x,after.y-from.y);
+    const moved=completed===true || travelled>0.5;
+    const result={
+      ok:moved,
+      reason:!moved?"blocked-by-movement-engine":completed===true?"moved":"partially-moved"
     };
-    // TokenDocument inherits getSnappedPosition from Foundry's BaseToken.
-    const snapped=doc.getSnappedPosition?.(requested);
-    const destination=snapped??requested;
-    const before={x:Number(doc._source?.x??doc.x),y:Number(doc._source?.y??doc.y)};
-    const waypoint={
-      x:Math.round(destination.x),y:Math.round(destination.y),
-      snapped:!!snapped
-    };
-    if(waypoint.x===before.x && waypoint.y===before.y) {
-      lastReason="no-available-grid-displacement";
-      break;
-    }
-    try {
-      const completed=await doc.move(waypoint,{
-        constrainOptions:{ignoreWalls:false,ignoreCost:true},
-        autoRotate:false,pan:false,showRuler:false
-      });
-      const after={x:Number(doc._source?.x??doc.x),y:Number(doc._source?.y??doc.y)};
-      const displaced=Math.hypot(after.x-before.x,after.y-before.y)>0.5;
-      debug("Push native step",{
-        targetUuid:doc.uuid,feet,step:step+1,before,requested,waypoint,after,
-        completed,displaced,
-        movementState:doc.movement?.state,
-        movementConstrained:doc.movement?.constrained
-      });
-      if(!displaced) break;
-      movedSteps++;
-      if(!completed) break; // The engine stopped the token part-way.
-    } catch(error) {
-      console.error("QKWM | Native Push movement failed",error);
-      return movedSteps ? {ok:true,reason:"partially-moved"} : failed("movement-exception");
-    }
+    if(!moved) console.warn("QKWM | Native Push stopped",{
+      targetUuid:doc.uuid,from,requested,to,after,completed,
+      movementState:doc.movement?.state,constrained:doc.movement?.constrained
+    });
+    else debug("Push moved",{from,to,after,completed});
+    return result;
+  }catch(error) {
+    console.error("QKWM | Native Push failed",error);
+    return rejected("movement-exception");
   }
-  if(movedSteps===steps) return {ok:true,reason:"moved"};
-  if(movedSteps>0) return {ok:true,reason:"partially-moved"};
-  return failed(lastReason);
 }
 async function doGMOperation(data, verifiedUserId) {
   const pushing=data?.mastery==="push";
@@ -319,15 +297,10 @@ async function doGMOperation(data, verifiedUserId) {
     const sourceToken=tokenByUuid(data.sourceTokenUuid);
     if(!sourceToken || sourceToken.actor?.uuid!==source.uuid)
       return rejected("attacking-token-not-on-gm-canvas");
-    const distance=dist(sourceToken,target), permittedRange=pushWeaponRange(item);
-    if(permittedRange===null) return rejected("weapon-range-unavailable");
-    if(distance>permittedRange+0.1) {
-      debug("Push rejected: target beyond attack range", {distance,permittedRange});
-      return rejected("target-outside-weapon-range");
-    }
-    const feet=Number(data.feet);
-    if(![5,10].includes(feet)) return rejected("invalid-push-distance");
-    return pushToken(sourceToken,target,feet);
+    if(![5,10].includes(Number(data.feet))) return rejected("invalid-push-distance");
+    // The native attack has already hit this target. Recalculating melee
+    // reach here incorrectly rejects legal ranged and slightly off-grid hits.
+    return pushToken(sourceToken,target,Number(data.feet));
   }
   if(mastery==="topple") {
     const ability=["str","dex"].includes(data.ability)?data.ability:"str";
@@ -394,8 +367,6 @@ function pushFailureText(reason) {
     "target-too-large":"This creature is too large to push.",
     "automatic-push-disabled":"Automatic Push movement is disabled in module settings.",
     "attacking-token-not-on-gm-canvas":"The GM cannot find the attacking token on their active scene.",
-    "weapon-range-unavailable":"The weapon's attack range is unavailable.",
-    "target-outside-weapon-range":"The target is outside this weapon's attack range.",
     "invalid-push-distance":"The requested Push distance was invalid.",
     "invalid-movement-request":"The Push movement request was invalid.",
     "movement-api-unavailable":"Foundry's token movement API is unavailable for this target.",
@@ -645,6 +616,10 @@ async function onNativeAttack(rolls,data,{nickHandled=false}={}) {
     }
   }else if(mastery==="push") {
     if(!sizeAllowed(ctx.actor,selectedTarget.actor))return;
+    if(!ctx.token?.document?.uuid) {
+      ui.notifications?.warn?.("Push: Select the token making this attack; the attacker is ambiguous or not on the scene.");
+      return;
+    }
     const feet=await choose("Push Mastery — Move Target",[
       {label:"Push 10 feet",value:10},
       {label:"Push 5 feet",value:5}
