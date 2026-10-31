@@ -2,7 +2,7 @@
   "id": "kernels-weapon-mastery",
   "title": "Kernel's Weapon Mastery",
   "description": "Standalone QuestKernel native 2024 D&D 5e Weapon Mastery for Foundry VTT. All eight masteries, optional NPC support, no external combat engine.",
-  "version": "3.0.1-dev.5",
+  "version": "3.0.1-dev.6",
   "compatibility": {
     "minimum": "14.369",
     "verified": "14.369"
