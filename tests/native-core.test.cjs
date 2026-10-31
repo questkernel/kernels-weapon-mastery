@@ -265,22 +265,44 @@ async function run(){
   assert.ok(snapCalls.length,"Uses Foundry's TokenDocument snapping");
   assert.equal(targetToken.document.x,300,"Unobstructed Push moves 10 feet");
 
-  // Regression based on the exported Otari scene (100 px grid, 50 ft/cell,
-  // zero walls). Both distances are fractions of a grid square. Snapping
-  // either destination would erase or distort the movement.
+  // Push uses whole grid squares, never fractional displacement or rounding up.
+  // 5ft grid: existing tests above cover 5ft/10ft movement.
+  // 10ft grid: 5ft is impossible; 10ft is exactly one square.
+  context.canvas.scene.grid.distance=10;
+  targetToken.document.x=100;
+  selection=5;
+  const tenGridMoves=moveCalls.length;
+  const tenGridWarn=warnings.length;
+  await js("onNativeAttack")([{options:{mastery:"push",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(moveCalls.length,tenGridMoves,"5ft Push on 10ft grid never calls Foundry movement");
+  assert.equal(targetToken.document.x,100,"5ft Push never rounds up to one 10ft square");
+  assert.equal(warnings.length,tenGridWarn+1,"5ft Push on 10ft grid displays a toast");
+  assert.ok(warnings.at(-1).includes("10ft per square") && warnings.at(-1).includes("5ft Push"),
+    "Toast explains scene scale exceeds selected Push");
+  selection=10;
+  const tenGridSnaps=snapCalls.length;
+  await js("onNativeAttack")([{options:{mastery:"push",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(targetToken.document.x,200,"10ft Push on 10ft grid advances one whole square");
+  assert.equal(moveCalls.length,tenGridMoves+1,"10ft Push issues one native movement");
+  assert.ok(snapCalls.length>tenGridSnaps,"10ft Push uses normal grid snapping");
+
+  // Exported Otari scene: 100px cells, 50ft/cell, no scene walls.
+  // Neither 5ft nor 10ft Push can move a whole square on this map.
   context.canvas.scene.grid.distance=50;
-  for(const [feet,pixels] of [[5,10],[10,20]]) {
+  for(const feet of [5,10]) {
+    selection=feet;
     targetToken.document.x=100;
-    const calls=moveCalls.length, snaps=snapCalls.length;
-    const town=await js("pushToken")(mainToken,targetToken,feet);
-    assert.equal(town.ok,true,`Otari-style ${feet}-ft Push moves`);
-    assert.equal(targetToken.document.x,100+pixels,`Otari-style ${feet}-ft Push preserves physical distance`);
-    assert.equal(moveCalls.length,calls+1,"Town Push still uses one Foundry native movement");
-    assert.equal(moveCalls.at(-1).position.snapped,false,"Fractional-cell Push must not declare snapped waypoint");
-    assert.equal(snapCalls.length,snaps,"Fractional-cell Push must not call the snapping API");
-    assert.equal(moveCalls.at(-1).options.constrainOptions.ignoreWalls,false,"Town Push still respects walls");
+    const count=moveCalls.length;
+    const warningCount=warnings.length;
+    await js("onNativeAttack")([{options:{mastery:"push",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+    assert.equal(targetToken.document.x,100,`Otari ${feet}ft Push never moves a fraction of a square`);
+    assert.equal(moveCalls.length,count,`Otari ${feet}ft Push does not call native movement`);
+    assert.equal(warnings.length,warningCount+1,`Otari ${feet}ft Push displays a toast`);
+    assert.equal(warnings.at(-1),"Push failed as grid scale exceeds 10ft.",
+      "On a grid above 10ft, show the specified Push failure toast");
   }
   context.canvas.scene.grid.distance=5;
+  selection=10;
 
   // When Foundry constrains a single 10-foot path, it owns the clipped result.
   targetToken.document.x=100;
