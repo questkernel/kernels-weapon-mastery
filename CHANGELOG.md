@@ -1,5 +1,13 @@
 # Kernel's Weapon Mastery — Changelog
 
+## 3.0.1-dev.3 — Push diagnostics and collision handling (development patch)
+
+- Corrected GM range validation for ranged Push weapons, including the Heavy Crossbow. Ranged attacks no longer fail a hard-coded 5-foot melee reach check.
+- A 10-foot Push uses two native 5-foot moves, so a wall blocking the second square does not cancel the first; walls remain enforced by Foundry's movement engine.
+- Push operations now return structured rejection reasons over SocketLib and show a specific message to the attacking player, instead of the unhelpful generic blocked/rejected warning. Other mastery operations keep their existing boolean result contract.
+- Kept native TokenDocument snapping, which is supported in Foundry v14 through BaseToken; no wall-bypassing document updates.
+- Added regressions for ranged Push, GM permission rejection, partial/blocked movement, and user-visible diagnostic reasons. JavaScript syntax and mocked tests pass. Live Foundry multiplayer and wall tests remain required.
+
 ## 3.0.1-dev.2 — Native Push movement reliability (development patch)
 
 - Changed Push to use committed token-document positions and native token-aware snapping, rather than rendered positions and generic grid snapping.
