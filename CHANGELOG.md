@@ -1,5 +1,13 @@
 # Kernel's Weapon Mastery — Changelog
 
+## 3.0.1-dev.2 — Native Push movement reliability (development patch)
+
+- Changed Push to use committed token-document positions and native token-aware snapping, rather than rendered positions and generic grid snapping.
+- Removed obsolete/unsupported forced movement and token-collision parameters. Native Foundry v14 wall and surface constraints remain active.
+- Recognise a wall-clipped movement as a partial Push if the token was actually displaced; report a blocked Push when it was not.
+- Added optional GM debug details and regression tests for movement, snapping and collision outcomes.
+- **Not publicly released:** requires live Foundry testing before release.
+
 ## 3.0.1-dev.1 — Nick reminder not appearing (development patch)
 
 - Fixed a Nick reminder that was silently suppressed if the actor had not pre-equipped another eligible Light weapon.
