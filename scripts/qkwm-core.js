@@ -76,10 +76,16 @@ function unitFeet() { return Number(canvas.scene?.grid?.distance ?? 5) || 5; }
 function gridSize() { return Number(canvas.grid?.size ?? 100) || 100; }
 function center(token) {
   const doc=token?.document??token;
-  return token?.center ?? {
-    x:Number(doc?.x??0)+Number(doc?.width??1)*gridSize()/2,
-    y:Number(doc?.y??0)+Number(doc?.height??1)*gridSize()/2
-  };
+  // Animated token.center is a rendering coordinate, not necessarily the
+  // committed position used by Foundry's movement and collision engine.
+  const committed=doc?._source??doc;
+  if(Number.isFinite(Number(committed?.x)) && Number.isFinite(Number(committed?.y))) {
+    return {
+      x:Number(committed.x)+Number(committed.width??doc?.width??1)*gridSize()/2,
+      y:Number(committed.y)+Number(committed.height??doc?.height??1)*gridSize()/2
+    };
+  }
+  return token?.center??null;
 }
 function dist(a,b) {
   const p=center(a), q=center(b);
@@ -201,39 +207,52 @@ function sizeAllowed(a,b) {
   const y=sizes.indexOf(b?.system?.traits?.size??"med");
   return x>=0 && y>=0 && y<=x+1;
 }
-/** Perform authorised forced movement through Foundry v14's native movement engine.
- * This runs on the GM client; obstacles and occupied cells are constrained by core.
- * No document.update fallback, since that could bypass collision detection.
+/** Move a struck token away from its attacker using Foundry v14's normal
+ * constrained movement. The core engine clips the path at blocking walls.
+ * No custom collision test or document.update fallback may bypass those walls.
  */
 async function pushToken(source,target,feet) {
   if(!source || !target || ![5,10].includes(Number(feet))) return false;
   const doc=target.document;
   if(typeof doc?.move!=="function") return false;
   const src=center(source), now=center(target);
+  if(!src || !now) return false;
   const dx=now.x-src.x, dy=now.y-src.y;
   const dominant=Math.max(Math.abs(dx),Math.abs(dy));
-  if(dominant<1)return false;
+  if(dominant<1) return false;
   const distancePx=Number(feet)/unitFeet()*gridSize();
-  const destination={
+  const requested={
     x:now.x+(dx/dominant)*distancePx-Number(doc.width??1)*gridSize()/2,
     y:now.y+(dy/dominant)*distancePx-Number(doc.height??1)*gridSize()/2
   };
-  const snapped=canvas.grid?.getSnappedPoint?.(destination,{
-    mode:CONST.GRID_SNAPPING_MODES.TOP_LEFT_VERTEX
-  })??destination;
+  // TokenDocument knows its own size, scene grid and snapping rules.
+  // Snapping a generic point to TOP_LEFT_VERTEX gives wrong destinations
+  // for some token shapes and grid configurations.
+  const destination=doc.getSnappedPosition?.(requested)??requested;
   const before={x:Number(doc._source?.x??doc.x),y:Number(doc._source?.y??doc.y)};
-  const result=await doc.move({
-    x:snapped.x,y:snapped.y,
-    action:CONFIG.Token.movement.defaultAction,forced:true,snapped:true
-  },{
-    constrainOptions:{ignoreWalls:false,ignoreTokens:false,ignoreCost:true},
-    autoRotate:false
+  const waypoint={x:Math.round(destination.x),y:Math.round(destination.y),snapped:true};
+  if(waypoint.x===before.x && waypoint.y===before.y) {
+    debug("Push has no displaced grid position", {targetUuid:doc.uuid,requested,waypoint});
+    return false;
+  }
+  // forced and ignoreTokens are not TokenDocument.move options in v14.
+  // In particular, ignoring movement cost does NOT ignore wall collision.
+  const completed=await doc.move(waypoint,{
+    constrainOptions:{ignoreWalls:false,ignoreCost:true},
+    autoRotate:false,pan:false,showRuler:false
   });
-  // Foundry returns true on success; partial movement can also change committed coordinates.
   const after={x:Number(doc._source?.x??doc.x),y:Number(doc._source?.y??doc.y)};
-  return result===true || Math.hypot(after.x-before.x,after.y-before.y)>0.5;
+  const displaced=Math.hypot(after.x-before.x,after.y-before.y)>0.5;
+  debug("Push native movement",{
+    targetUuid:doc.uuid,feet,before,requested,waypoint,after,
+    completed,displaced,
+    movementState:doc.movement?.state,
+    movementConstrained:doc.movement?.constrained
+  });
+  // A wall can stop the path short; Foundry reports false even if the
+  // token was moved part-way. Report success only for actual displacement.
+  return displaced;
 }
-
 async function doGMOperation(data, verifiedUserId) {
   if(!game.user?.isGM || !verifiedUserId) return false;
   const source=await fromUuid(data.actorUuid);
