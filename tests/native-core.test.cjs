@@ -20,7 +20,7 @@ const messages=[];
 let number=0, damageApplied=[],effects=[],conditions=[],saveDC=0;
 let selection=null,extraAttacks=0,extraDamages=0,extraBonus="";
 let cleaveAttacks=0,cleaveDamageCards=[],cleaveOutcome={isSuccess:true,total:18,isCritical:false};
-let moveResult=true,moveCalls=[],socketCalls=[],warnings=[],dialogs=[];
+let moveResult=true,partialMove=false,wallAtX=null,moveCalls=[],snapCalls=[],socketCalls=[],warnings=[],dialogs=[];
 const socketHandlers={};
 const gm={id:"gm",active:true,isGM:true};
 const player={id:"player",active:true,isGM:false,targets:new Set()};
@@ -69,9 +69,20 @@ const foe={uuid:"Actor.foe",name:"Hidden Monster",type:"npc",hasPlayerOwner:fals
 const mainToken={id:"main",actor,center:{x:50,y:50},document:{uuid:"Scene.a.Token.main",x:0,y:0,hidden:false}};
 const targetToken={id:"target",actor:foe,center:{x:150,y:50},document:{
   uuid:"Scene.a.Token.target",x:100,y:0,hidden:false,
+  getSnappedPosition(p){
+    snapCalls.push({...p});
+    return {x:Math.round(p.x/100)*100,y:Math.round(p.y/100)*100};
+  },
   async move(p,options){
     moveCalls.push({position:p,options});
-    if(!moveResult) return false;
+    if(wallAtX!==null && p.x>wallAtX) {
+      if(this.x<wallAtX) this.x=wallAtX; // Simulate core clipping movement at the wall.
+      return false;
+    }
+    if(!moveResult) {
+      if(partialMove) this.x+=50; // Core stopped halfway through a movement.
+      return false;
+    }
     Object.assign(this,p);return true;
   }
 },checkCollision:()=>false};
@@ -233,45 +244,152 @@ async function run(){
   assert.equal(nickCount(),sameTurnNick+1,"Nick reminder can appear on the next combat turn");
   assert.equal(extraAttacks,0,"Nick reminders never roll attacks or damage");
   game.combat.turn=0;
-  // Player sees Push dialog locally; SocketLib returns GM-confirmed movement.
+  // Push is a single native movement, authorised via the GM SocketLib handler.
   game.user=player;
-  player.targets.clear();player.targets.add(targetToken);
+  player.targets.clear();
+  player.targets.add(targetToken);
   item.system.mastery="push";
   selection=10;
-  targetToken.document.x=100;targetToken.document.y=0;
+  targetToken.document.x=100;
+  targetToken.document.y=0;
   const beforeMoves=moveCalls.length;
   await js("onNativeAttack")([{options:{mastery:"push",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
-  assert.equal(dialogs.at(-1),"Push Mastery — Move Target","Attacking player receives Push dialog");
-  assert.equal(moveCalls.length,beforeMoves+1,"Player confirmation performs a real native move");
-  assert.equal(socketCalls.at(-1).name,"resolveMastery","Player goes through SocketLib");
-  assert.equal(socketCalls.at(-1).payload.feet,10,"Selected Push distance passed to GM");
-  assert.equal(moveCalls.at(-1).position.forced,true,"Forced move, not ordinary drag");
-  assert.equal(moveCalls.at(-1).options.constrainOptions.ignoreWalls,false,"Wall collisions respected");
-  assert.equal(moveCalls.at(-1).options.constrainOptions.ignoreTokens,false,"Token collisions respected");
-  assert.equal(targetToken.document.x,300,"Target moved exactly two squares by GM native move");
-  selection=5;
-  moveResult=false;
+  assert.equal(dialogs.at(-1),"Push Mastery — Move Target","Attacker chooses Push on their own client");
+  assert.equal(moveCalls.length,beforeMoves+1,"10-foot Push uses exactly one core movement operation");
+  assert.equal(socketCalls.at(-1).name,"resolveMastery","Player uses authenticated GM socket");
+  assert.equal(socketCalls.at(-1).payload.feet,10,"Player's requested distance is preserved");
+  assert.equal(socketCalls.at(-1).payload.sourceTokenUuid,mainToken.document.uuid,"Attack source token is preserved");
+  assert.equal(moveCalls.at(-1).position.snapped,true,"Movement sends native snapped waypoint");
+  assert.equal(moveCalls.at(-1).options.constrainOptions.ignoreWalls,false,"Core wall collision is always enabled");
+  assert.equal(moveCalls.at(-1).options.constrainOptions.ignoreCost,true,"Forced movement does not use movement budget");
+  assert.ok(snapCalls.length,"Uses Foundry's TokenDocument snapping");
+  assert.equal(targetToken.document.x,300,"Unobstructed Push moves 10 feet");
+
+  // Push uses whole grid squares, never fractional displacement or rounding up.
+  // 5ft grid: existing tests above cover 5ft/10ft movement.
+  // 10ft grid: 5ft is impossible; 10ft is exactly one square.
+  context.canvas.scene.grid.distance=10;
   targetToken.document.x=100;
-  const prevWarnings=warnings.length;
+  selection=5;
+  const tenGridMoves=moveCalls.length;
+  const tenGridWarn=warnings.length;
   await js("onNativeAttack")([{options:{mastery:"push",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
-  assert.equal(targetToken.document.x,100,"Core rejection must not update token coordinates");
-  assert.ok(warnings.length>prevWarnings,"Blocked Push warns the player");
-  assert.equal(socketCalls.at(-1).payload.feet,5,"Player can select 5 ft");
+  assert.equal(moveCalls.length,tenGridMoves,"5ft Push on 10ft grid never calls Foundry movement");
+  assert.equal(targetToken.document.x,100,"5ft Push never rounds up to one 10ft square");
+  assert.equal(warnings.length,tenGridWarn+1,"5ft Push on 10ft grid displays a toast");
+  assert.ok(warnings.at(-1).includes("10ft per square") && warnings.at(-1).includes("5ft Push"),
+    "Toast explains scene scale exceeds selected Push");
+  selection=10;
+  const tenGridSnaps=snapCalls.length;
+  await js("onNativeAttack")([{options:{mastery:"push",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(targetToken.document.x,200,"10ft Push on 10ft grid advances one whole square");
+  assert.equal(moveCalls.length,tenGridMoves+1,"10ft Push issues one native movement");
+  assert.ok(snapCalls.length>tenGridSnaps,"10ft Push uses normal grid snapping");
+
+  // Exported Otari scene: 100px cells, 50ft/cell, no scene walls.
+  // Neither 5ft nor 10ft Push can move a whole square on this map.
+  context.canvas.scene.grid.distance=50;
+  for(const feet of [5,10]) {
+    selection=feet;
+    targetToken.document.x=100;
+    const count=moveCalls.length;
+    const warningCount=warnings.length;
+    await js("onNativeAttack")([{options:{mastery:"push",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+    assert.equal(targetToken.document.x,100,`Otari ${feet}ft Push never moves a fraction of a square`);
+    assert.equal(moveCalls.length,count,`Otari ${feet}ft Push does not call native movement`);
+    assert.equal(warnings.length,warningCount+1,`Otari ${feet}ft Push displays a toast`);
+    assert.equal(warnings.at(-1),"Push failed as grid scale exceeds 10ft.",
+      "On a grid above 10ft, show the specified Push failure toast");
+  }
+  context.canvas.scene.grid.distance=5;
+  selection=10;
+
+  // When Foundry constrains a single 10-foot path, it owns the clipped result.
+  targetToken.document.x=100;
+  wallAtX=200;
+  const beforeWall=moveCalls.length;
+  const clipped=await js("pushToken")(mainToken,targetToken,10);
+  assert.equal(clipped.ok,true,"Core-approved partial displacement is successful");
+  assert.equal(clipped.reason,"partially-moved","Clipped Push is reported as partial");
+  assert.equal(targetToken.document.x,200,"Token stops at wall, without passing through");
+  assert.equal(moveCalls.length,beforeWall+1,"Clipped Push is still one core movement");
+  wallAtX=null;
+
+  // Blocked movement must never invent a position.
+  moveResult=false;
+  selection=5;
+  targetToken.document.x=100;
+  const beforeWarnings=warnings.length;
+  await js("onNativeAttack")([{options:{mastery:"push",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(targetToken.document.x,100,"Blocked core movement leaves token in place");
+  assert.ok(warnings.length>beforeWarnings,"Attacker receives a useful failure warning");
+  assert.ok(warnings.at(-1).includes("blocked-by-movement-engine"),"Warning identifies core rejection");
+  assert.equal(socketCalls.at(-1).payload.feet,5,"5-foot Push travels through the same socket");
+
+  // Even if the completed movement is false, committed partial displacement counts.
+  partialMove=true;
+  targetToken.document.x=100;
+  const partial=await js("pushToken")(mainToken,targetToken,10);
+  assert.equal(partial.ok,true,"Committed partial displacement is recognised");
+  assert.equal(partial.reason,"partially-moved");
+  assert.equal(targetToken.document.x,150,"No manual coordinate update inside Push");
+  partialMove=false;
   moveResult=true;
-  selection=false; // cancellation must not send an operation
+  const staleVisual={...targetToken,center:{x:900,y:900}};
+  assert.equal(js("center")(staleVisual).x,200,"Uses committed coordinates instead of animated display");
+
+  // Native attack resolution has already validated the hit; never impose
+  // a second melee-range restriction on ranged attacks or slightly off-grid hits.
+  game.user=gm;
+  for(const [name,x] of [["ranged",600],["offset",101]]) {
+    targetToken.document.x=x;
+    item.system.attackType=name==="ranged"?"ranged":"melee";
+    const outcome=await js("doGMOperation")({
+      id:"hit-"+name,mastery:"push",feet:5,
+      actorUuid:actor.uuid,itemUuid:item.uuid,
+      sourceTokenUuid:mainToken.document.uuid,targetUuid:targetToken.document.uuid
+    },"gm");
+    assert.equal(outcome.ok,true,`A confirmed ${name} hit is never rejected by an invented range recheck`);
+    assert.ok(targetToken.document.x>x,`Confirmed ${name} hit moves the target`);
+  }
+  delete item.system.attackType;
+  game.user=player;
+
+  // Linked actors may have multiple tokens. Only an unambiguous attack source is safe.
+  const duplicateToken={
+    id:"duplicate",actor,controlled:false,
+    document:{uuid:"Scene.a.Token.duplicate",x:800,y:800}
+  };
+  context.canvas.tokens.placeables.push(duplicateToken);
+  assert.equal(js("findToken")(actor),null,"Never guess first token for multiple unselected linked tokens");
+  selection=10;
+  const beforeAmbiguous=socketCalls.length;
+  await js("onNativeAttack")([{options:{mastery:"push",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(socketCalls.length,beforeAmbiguous,"Ambiguous source never sends a Push to GM");
+  assert.ok(warnings.at(-1).includes("attacker is ambiguous"),"Ambiguous source is explained locally");
+  mainToken.controlled=true;
+  assert.equal(js("findToken")(actor),mainToken,"Captured controlled attacker wins over actor duplicates");
+  mainToken.controlled=false;
+  actor.token={object:duplicateToken};
+  assert.equal(js("findToken")(actor),duplicateToken,"Synthetic actor explicitly identifies its own token");
+  delete actor.token;
+  context.canvas.tokens.placeables.pop();
+  selection=false;
   const callsBeforeCancel=socketCalls.length;
   await js("onNativeAttack")([{options:{mastery:"push",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
-  assert.equal(socketCalls.length,callsBeforeCancel,"Cancelling the player dialog issues no GM request");
-  // Cannot forge a trusted SocketLib sender by providing a fake user ID.
+  assert.equal(socketCalls.length,callsBeforeCancel,"Cancelling Push issues no GM command");
+
+  // An unowned client must never manufacture a valid Push socket operation.
   game.user=gm;
-  const callsBefore=moveCalls.length;
+  const priorMoves=moveCalls.length;
   const forged=await socketHandlers.resolveMastery.call({socketdata:{userId:"intruder"}},{
     id:"forgery",userId:"gm",mastery:"push",feet:10,
     actorUuid:actor.uuid,itemUuid:item.uuid,
     sourceTokenUuid:mainToken.document.uuid,targetUuid:targetToken.document.uuid
   });
-  assert.equal(forged,false,"Unowned actor cannot be moved by forged client identity");
-  assert.equal(moveCalls.length,callsBefore,"Forged request never reached movement");
+  assert.equal(forged.ok,false,"Unowned actor cannot be pushed by a forged client");
+  assert.equal(forged.reason,"requester-is-not-authorized","Socket permission failure is explicit");
+  assert.equal(moveCalls.length,priorMoves,"Unauthorized request never reaches movement");
 
   // Cleave stays on the attacker's own client: it requires no GM socket.
   game.user=player;
@@ -384,6 +502,48 @@ async function run(){
   delete game.qkSmart5e;
   await js("onNativeAttackCompleted")([hitRoll],{subject:normalActivity});
   assert.equal(smartCalls,1,"Weapon Mastery still runs when Smart 5e is not installed");
-  console.log("QuestKernel core: Push, Cleave and optional Smart 5e damage-dialog delegation validated");
+
+  // Live failure regression: a single mastered Nick weapon posts a reminder
+  // even when no OTHER Light weapon has been equipped yet. The card must appear
+  // before Smart 5e's separate damage-dialog request completes.
+  actor.system.traits.weaponProf.mastery.value=["weapon:sim:dagger"];
+  const nickWeapon={...item,id:"nickOnly",name:"Dagger of Nick",
+    system:{...item.system,
+      type:{baseItem:"dagger"},identifier:"dagger",mastery:"nick",
+      equipped:true,properties:new Set(["lgt"])
+    }};
+  actor.items=new Map([[nickWeapon.id,nickWeapon]]);
+  const nickActivity={...normalActivity,item:nickWeapon};
+  player.targets.clear();
+  let finishDamagePrompt;
+  let damagePromptStarted=0;
+  game.qkSmart5e={promptAttackDamage:async()=>{
+    damagePromptStarted++;
+    return new Promise(resolve=>{finishDamagePrompt=resolve;});
+  }};
+  const beforeNick=messages.filter(m=>m.content?.includes("Weapon Mastery: Nick")).length;
+  const nickRoll={total:5,isCritical:false,options:{mastery:"nick"}};
+  const complete=js("onNativeAttackCompleted")([nickRoll],{subject:nickActivity});
+  for(let i=0;i<12&&!damagePromptStarted;i++) await Promise.resolve();
+  const afterNick=messages.filter(m=>m.content?.includes("Weapon Mastery: Nick")).length;
+  assert.equal(afterNick,beforeNick+1,"Nick posts a chat reminder with NO other equipped Light weapon");
+  assert.ok(messages.at(-1).content.includes("Choose a different Light weapon"),
+    "Nick reminder tells the player to choose another Light weapon manually");
+  assert.ok(!dialogs.includes("Nick: Light Extra Attack"),"Nick never asks the user to select an attack weapon");
+  assert.equal(extraAttacks,freeExtraAttacksBefore,"Reminder must never roll another attack");
+  assert.equal(damagePromptStarted,1,"The regular damage prompt still follows the Nick reminder");
+  finishDamagePrompt(true);
+  await complete;
+  assert.equal(messages.filter(m=>m.content?.includes("Weapon Mastery: Nick")).length,afterNick,
+    "Nick is not duplicated after normal damage dialog");
+
+  // Calling Nick with no selected target or without any configured damage
+  // is still a valid reminder: it describes the Light-attack timing, not a hit.
+  delete game.qkSmart5e;
+  await js("onNativeAttackCompleted")([nickRoll],{subject:nickActivity});
+  assert.equal(messages.filter(m=>m.content?.includes("Weapon Mastery: Nick")).length,afterNick+1,
+    "Nick continues to post on separate free-play attacks with no target");
+
+  console.log("QuestKernel core: native mastery flows and pre-damage Nick reminder validated");
 }
 run().catch(err=>{console.error(err);process.exitCode=1});
