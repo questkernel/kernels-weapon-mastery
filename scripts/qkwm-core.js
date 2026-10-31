@@ -237,8 +237,8 @@ async function pushToken(source,target,feet) {
     x:now.x+(dx/dominant)*distancePx-Number(doc.width??1)*gridSize()/2,
     y:now.y+(dy/dominant)*distancePx-Number(doc.height??1)*gridSize()/2
   };
-  // getSnappedPosition belongs to the Token placeable, NOT TokenDocument.
-  const snapped=target.getSnappedPosition?.(requested);
+  // TokenDocument inherits getSnappedPosition from BaseToken in Foundry v14.
+  const snapped=doc.getSnappedPosition?.(requested);
   const destination=snapped??requested;
   const before={x:Number(doc._source?.x??doc.x),y:Number(doc._source?.y??doc.y)};
   const waypoint={
