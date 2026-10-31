@@ -219,8 +219,9 @@ function sizeAllowed(a,b) {
   const y=sizes.indexOf(b?.system?.traits?.size??"med");
   return x>=0 && y>=0 && y<=x+1;
 }
-/** Move a struck token away from its attacker through Foundry's native
- * constrained movement. Do not bypass walls or apply a blind position update.
+/** Push one grid-step at a time with Foundry's native constrained movement.
+ * A 10-foot Push can therefore stop after 5 feet when the next square is
+ * blocked. Neither step ever bypasses collision by using document.update.
  */
 async function pushToken(source,target,feet) {
   const failed=(reason)=>({ok:false,reason});
@@ -232,40 +233,52 @@ async function pushToken(source,target,feet) {
   const dx=now.x-src.x, dy=now.y-src.y;
   const dominant=Math.max(Math.abs(dx),Math.abs(dy));
   if(dominant<1) return failed("tokens-overlap");
-  const distancePx=Number(feet)/unitFeet()*gridSize();
-  const requested={
-    x:now.x+(dx/dominant)*distancePx-Number(doc.width??1)*gridSize()/2,
-    y:now.y+(dy/dominant)*distancePx-Number(doc.height??1)*gridSize()/2
-  };
-  // TokenDocument inherits getSnappedPosition from BaseToken in Foundry v14.
-  const snapped=doc.getSnappedPosition?.(requested);
-  const destination=snapped??requested;
-  const before={x:Number(doc._source?.x??doc.x),y:Number(doc._source?.y??doc.y)};
-  const waypoint={
-    x:Math.round(destination.x),y:Math.round(destination.y),
-    snapped:!!snapped
-  };
-  if(waypoint.x===before.x && waypoint.y===before.y)
-    return failed("no-available-grid-displacement");
-  try {
-    const completed=await doc.move(waypoint,{
-      constrainOptions:{ignoreWalls:false,ignoreCost:true},
-      autoRotate:false,pan:false,showRuler:false
-    });
-    const after={x:Number(doc._source?.x??doc.x),y:Number(doc._source?.y??doc.y)};
-    const displaced=Math.hypot(after.x-before.x,after.y-before.y)>0.5;
-    const outcome={ok:displaced,reason:displaced?(completed?"moved":"partially-moved"):"blocked-by-movement-engine"};
-    debug("Push native movement",{
-      targetUuid:doc.uuid,feet,before,requested,waypoint,after,
-      completed,displaced,reason:outcome.reason,
-      movementState:doc.movement?.state,
-      movementConstrained:doc.movement?.constrained
-    });
-    return outcome;
-  }catch(error) {
-    console.error("QKWM | Native Push movement failed",error);
-    return failed("movement-exception");
+  const stepPixels=5/unitFeet()*gridSize();
+  const steps=Number(feet)/5;
+  let movedSteps=0, lastReason="blocked-by-movement-engine";
+  for(let step=0;step<steps;step++) {
+    const here=center(target);
+    if(!here) return movedSteps ? {ok:true,reason:"partially-moved"} : failed("token-position-unavailable");
+    const requested={
+      x:here.x+(dx/dominant)*stepPixels-Number(doc.width??1)*gridSize()/2,
+      y:here.y+(dy/dominant)*stepPixels-Number(doc.height??1)*gridSize()/2
+    };
+    // TokenDocument inherits getSnappedPosition from Foundry's BaseToken.
+    const snapped=doc.getSnappedPosition?.(requested);
+    const destination=snapped??requested;
+    const before={x:Number(doc._source?.x??doc.x),y:Number(doc._source?.y??doc.y)};
+    const waypoint={
+      x:Math.round(destination.x),y:Math.round(destination.y),
+      snapped:!!snapped
+    };
+    if(waypoint.x===before.x && waypoint.y===before.y) {
+      lastReason="no-available-grid-displacement";
+      break;
+    }
+    try {
+      const completed=await doc.move(waypoint,{
+        constrainOptions:{ignoreWalls:false,ignoreCost:true},
+        autoRotate:false,pan:false,showRuler:false
+      });
+      const after={x:Number(doc._source?.x??doc.x),y:Number(doc._source?.y??doc.y)};
+      const displaced=Math.hypot(after.x-before.x,after.y-before.y)>0.5;
+      debug("Push native step",{
+        targetUuid:doc.uuid,feet,step:step+1,before,requested,waypoint,after,
+        completed,displaced,
+        movementState:doc.movement?.state,
+        movementConstrained:doc.movement?.constrained
+      });
+      if(!displaced) break;
+      movedSteps++;
+      if(!completed) break; // The engine stopped the token part-way.
+    } catch(error) {
+      console.error("QKWM | Native Push movement failed",error);
+      return movedSteps ? {ok:true,reason:"partially-moved"} : failed("movement-exception");
+    }
   }
+  if(movedSteps===steps) return {ok:true,reason:"moved"};
+  if(movedSteps>0) return {ok:true,reason:"partially-moved"};
+  return failed(lastReason);
 }
 async function doGMOperation(data, verifiedUserId) {
   const pushing=data?.mastery==="push";
