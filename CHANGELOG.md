@@ -1,5 +1,14 @@
 # Kernel's Weapon Mastery — Changelog
 
+## 3.0.1-dev.4 — Rebuilt Push execution path (development, not released)
+
+- Replaced the preceding Push movement/partial-move step loop with a single Foundry v14 TokenDocument.move call; core alone constrains walls, terrain and path completion. No direct position updates or separate collision algorithm.
+- Removed the second weapon-reach/ranged-distance validation after a confirmed hit, including the false rejection of slightly off-grid adjacent tokens.
+- Resolve the attacking token when the attack starts using its synthetic token or the unique controlled/active token; do not choose an arbitrary first token when multiple copies of an actor are present.
+- Retained SocketLib's authenticated GM-side movement, legal target-size validation, user-selectable 5/10 feet, and explicit failure reasons.
+- Replaced accumulated Push mocks with focused tests for unobstructed movement, native wall clipping, fully blocked movement, ambiguous attacker, synthetic token identity, range-independent confirmed hits, and unauthorised socket clients.
+- Syntax and automated regression tests pass; **live Foundry player/GM wall-movement validation remains outstanding** before the change can be considered fixed.
+
 ## 3.0.1-dev.3 — Push diagnostics and collision handling (development patch)
 
 - Corrected GM range validation for ranged Push weapons, including the Heavy Crossbow. Ranged attacks no longer fail a hard-coded 5-foot melee reach check.
