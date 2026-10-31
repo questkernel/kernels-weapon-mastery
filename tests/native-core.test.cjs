@@ -323,9 +323,17 @@ async function run(){
   };
   context.canvas.tokens.placeables.push(duplicateToken);
   assert.equal(js("findToken")(actor),null,"Never guess first token for multiple unselected linked tokens");
+  selection=10;
+  const beforeAmbiguous=socketCalls.length;
+  await js("onNativeAttack")([{options:{mastery:"push",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(socketCalls.length,beforeAmbiguous,"Ambiguous source never sends a Push to GM");
+  assert.ok(warnings.at(-1).includes("attacker is ambiguous"),"Ambiguous source is explained locally");
   mainToken.controlled=true;
   assert.equal(js("findToken")(actor),mainToken,"Captured controlled attacker wins over actor duplicates");
   mainToken.controlled=false;
+  actor.token={object:duplicateToken};
+  assert.equal(js("findToken")(actor),duplicateToken,"Synthetic actor explicitly identifies its own token");
+  delete actor.token;
   context.canvas.tokens.placeables.pop();
   selection=false;
   const callsBeforeCancel=socketCalls.length;
