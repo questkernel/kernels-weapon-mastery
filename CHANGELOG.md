@@ -1,8 +1,8 @@
 # Kernel's Weapon Mastery — Changelog
 
-## 3.0.1-dev.6 — Native mastery updates (source available on main)
+## 3.0.1 — Native mastery fixes and Push grid-scale handling (31 October 2026)
 
-This version is present in the repository source. It is **not** a new packaged GitHub release; the latest downloadable release remains v3.0.0 until release assets are published.
+**Public release.** Packaged module ZIP and installable `module.json` are available under [v3.0.1](https://github.com/questkernel/kernels-weapon-mastery/releases/tag/v3.0.1).
 
 - **Push:** Replaced the previous multi-step movement attempts with one collision-constrained native Foundry `TokenDocument.move()` operation, executed through the authenticated SocketLib GM request. The module uses the selected attacker token rather than guessing among copies of the same actor.
 - **Scene scale:** Push only moves an exact number of whole grid squares. On 5-ft grids, 5-ft and 10-ft Push move one and two squares respectively. On 10-ft grids, 5-ft Push is rejected with an explanatory toast and 10-ft Push moves one square. On grids larger than 10 ft, both choices are rejected with “Push failed as grid scale exceeds 10ft.” No fractional-square moves, grid rounding up, teleports or collision bypasses.
