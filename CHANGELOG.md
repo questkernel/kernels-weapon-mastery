@@ -1,74 +1,26 @@
 # Kernel's Weapon Mastery — Changelog
 
+## 3.0.1-dev.6 — Native mastery updates (source available on main)
+
+This version is present in the repository source. It is **not** a new packaged GitHub release; the latest downloadable release remains v3.0.0 until release assets are published.
+
+- **Push:** Replaced the previous multi-step movement attempts with one collision-constrained native Foundry `TokenDocument.move()` operation, executed through the authenticated SocketLib GM request. The module uses the selected attacker token rather than guessing among copies of the same actor.
+- **Scene scale:** Push only moves an exact number of whole grid squares. On 5-ft grids, 5-ft and 10-ft Push move one and two squares respectively. On 10-ft grids, 5-ft Push is rejected with an explanatory toast and 10-ft Push moves one square. On grids larger than 10 ft, both choices are rejected with “Push failed as grid scale exceeds 10ft.” No fractional-square moves, grid rounding up, teleports or collision bypasses.
+- **Failure reporting:** Player receives a clear Push warning for unsuitable grid scale, native movement rejection, unavailable source token or an unauthorised GM operation. Cancel makes no movement request.
+- **Nick:** Reminder appears when the player attacks with a mastered Nick weapon, before the optional damage dialog, even when another Light weapon is not equipped. It does not roll an extra attack or damage automatically.
+- **Regression tests:** Cover the GM/player SocketLib boundary, owner permission, scene scaling including Otari's 50-ft grid, blocked and partially constrained movement, ambiguous attack sources, Nick reminders and existing native mastery flows.
+
+All eight masteries remain available without Midi-QOL. Foundry v14.369+, D&D5e 6.0+ and SocketLib 1.1.4+ are required. Smart 5e Automation is optional.
+
 ## 3.0.0 — Standalone native combat release (26 October 2026)
 
-- **Removed Midi-QOL completely**: all eight mastery handlers use D&D5e 6 and Foundry v14 native attack rolls, damage cards, saves, Active Effects and movement.
-- **SocketLib is the only required module**, for authenticated GM-side updates to NPC HP, effects and movement. QuestKernel Smart 5e Automation is optional.
-- **Nick is now a chat-only reminder** when a qualifying Light-weapon attack occurs. It names available different Light weapons and explains action economy and damage modifiers. No automatic weapon selection, attack, damage or extra-action usage.
-- Cleave: player selects a legal second target and makes a separate native attack, with a distinct weapon-dice-only damage card after a hit. Once per combat turn and repeatable on independent attacks outside combat.
-- Push: player chooses 5/10 feet or Cancel, and core Foundry v14 collision-aware movement returns success/failure. No GM confirmation dialog.
-- Graze, Sap, Slow, Topple and Vex use QuestKernel-native D&D5e damage, saves and effect resolution.
-- NPC mastery remains optional **and is included with the free module**, not gated behind Patreon.
-- Added comprehensive updated README, revised module page/wiki source and regression checks.
-- **Breaking change:** requires Foundry 14.369+, D&D5e 6.0+, and SocketLib 1.1.4+. Midi-QOL is neither required nor a fallback.
-- Licensed free-to-use under the included QuestKernel Free Software Licence, not MIT.
+- Removed the Midi-QOL integration. All eight 2024 PHB weapon masteries run through native D&D5e 6 and Foundry v14 combat APIs.
+- SocketLib is the only required module for authenticated GM-side movement, NPC damage and Active Effects.
+- Cleave: a separate native attack against a player-chosen eligible second creature, with its own dice-only damage card on a hit.
+- Graze: damage equal to the attacking ability modifier on a miss.
+- Nick: chat reminder for the extra Light-weapon attack rather than automatic attack/damage.
+- Push: player chooses a distance; the GM client runs native token movement.
+- Sap, Slow, Topple and Vex: native effects or saves.
+- NPC weapon mastery is a configurable, free part of the module.
+- Published under the [QuestKernel Weapon Mastery Free Software Licence Agreement](LICENSE); free-use proprietary licence, not MIT or open source.
 
-
-
-## 3.0.0-dev.6 — Cleave/Nick repeat correctly outside combat
-
-- Fixed free-play mastery tracking: `game.time.worldTime` does not advance for each attack, so the former free-play turn key permanently blocked repeated Cleave attempts.
-- Cleave and Nick now impose once-per-turn restrictions **only when the actor participates in an active combat encounter**. Outside combat, each independent qualifying attack can trigger the mastery.
-- In combat, Cleave remains limited to one use per encounter turn, including reactions, and resets when the round/turn changes.
-- Regression tests cover three consecutive free-play Cleaves with world time unchanged, repeated free-play Nick attacks, same-turn combat blocking, new turns/rounds and unrelated combats.
-- Existing Cleave secondary dice-only damage and SocketLib handling are unchanged.
-
-
-
-## 3.0.0-dev.5 — Move general damage dialog chaining into Smart 5e
-
-- Remove Weapon Mastery's duplicate attack-to-damage popup implementation and related world setting.
-- Optionally await Smart 5e Automation's generic native damage dialog before showing Cleave/Push and other mastery decisions.
-- Cleave and Nick mark their own secondary attack rolls to suppress generic duplicate damage prompts.
-- Keep all eight native mastery rules and SocketLib-authorized NPC changes independent of Smart 5e.
-- Update regression suite for optional delegation and secondary-attack suppression.
-
-
-## 3.0.0-dev.4 — Native attack-to-damage workflow for D&D5e 6.0.6
-
-- Verified active Foundry v14 D&D5e system is on `D:\Foundryvtt_node24\Data` (6.0.6), not the older 5.3.3 installation on `C:` or Node22.
-- Uses core D&D5e 6 `dnd5e.postRollAttack` (after ammunition consumption) to offer the original native Damage dialog after the attack, avoiding an extra chat-card click.
-- Damage dialog follows confirmed hits, skips confirmed misses and remains available for hidden/unknown AC; carries attack ability, attack mode, ammunition and critical-hit data.
-- Preserves player-only Cleave attack and separate dice-only Cleave damage; no duplicate normal damage dialog on secondary Cleave/Nick attacks.
-- Adds **Prompt Damage After Attack** setting (on by default), without imposing any combat automation dependency.
-- Added automated checks for hit, miss, critical, unknown AC, opt-out, and secondary-attack suppression. Live Foundry UI testing remains required.
-
-
-## 3.0.0-dev.3 — Cleave gets its own dice-only damage roll
-
-- After a successful primary hit, the attacking player chooses an eligible second creature.
-- Cleave's second attack uses the original D&D5e weapon activity, not a detached copy with a negative damage offset.
-- On a second hit, a **separate D&D5e damage chat roll** contains only base weapon dice (e.g. greataxe 1d12, critical 2d12). No STR/DEX, magical flat bonus or situational damage modifier is included.
-- No extra damage roll is created if the second attack misses.
-- NPC labels remain masked where configured; Cleave uses no GM socket or authorisation.
-- Regression tests cover hit, miss, critical dice, modifier exclusion and player ownership.
-- Development only: live Foundry verification still required.
-
-
-## 3.0.0-dev.2 — Native Push and player-owned combat dialogs
-
-- Player rolls a qualifying attack and receives the **Push** distance dialog on their own Foundry client (5 feet, 10 feet, or Cancel).
-- On confirmation, **SocketLib** uses a verified sender identity to request a native `TokenDocument.move()` on the GM client, respecting walls and occupied spaces.
-- The original player receives the **actual GM-side result** and is warned if movement was blocked; cancellation never moves a token.
-- **Cleave** target selection and second attack run directly for the attacker, without involving the GM in the attack roll.
-- Added regression tests for confirmed movement, blocked movement, cancellation, forged sender denial, and player-side Cleave.
-- No external combat automation dependency. SocketLib is used strictly for remote-authorised document changes.
-
-## 3.0.0-dev.1 — Standalone QuestKernel Combat Core
-
-- Built a new native D&D5e 6 combat implementation for all eight 2024 Weapon Masteries: Cleave, Graze, Nick, Push, Sap, Slow, Topple and Vex.
-- Uses core D&D5e attack/damage hooks and documents, Foundry Active Effects, native saving throws and forced token movement.
-- Supports normal PC weapon mastery selections, enchanted weapon identity, optional NPC mastery, and privacy-safe result cards.
-- Created the isolated `feature/questkernel-native-core` development branch, leaving the published release untouched.
-
-**Status:** Development branch, not a published or live-combat-verified release.
