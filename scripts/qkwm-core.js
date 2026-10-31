@@ -2,7 +2,7 @@
  * No external combat automation library. */
 const QKWM = globalThis.KernelsWeaponMastery = globalThis.KernelsWeaponMastery ?? {};
 QKWM.ID = "kernels-weapon-mastery";
-QKWM.VERSION = "3.0.0";
+QKWM.VERSION = "3.0.1-dev.6";
 QKWM.SOCKET = "module.kernels-weapon-mastery";
 QKWM.MASTERIES = new Set(["cleave", "graze", "nick", "push", "sap", "slow", "topple", "vex"]);
 QKWM.PHB_WEAPON_MASTERIES = Object.freeze({
@@ -65,9 +65,17 @@ function allowed(actor, item, mastery) {
   return [...weaponKeys(item)].some(key => selected.has(key));
 }
 function findToken(actor) {
-  return canvas.tokens?.controlled?.find?.(t => t.actor?.uuid === actor.uuid)
-    ?? actor.getActiveTokens?.(false, false)?.find?.(t => t.actor?.uuid === actor.uuid)
-    ?? canvas.tokens?.placeables?.find?.(t => t.actor?.uuid === actor.uuid);
+  // Resolve the actual attacking token when the native attack begins.
+  // A linked actor can have multiple tokens: choosing the first active token
+  // would move its target in the wrong direction.
+  if(!actor) return null;
+  const tokens=(canvas.tokens?.placeables??[]).filter(t=>t.actor?.uuid===actor.uuid);
+  const specific=actor.token?.object;
+  if(specific && tokens.includes(specific)) return specific; // Synthetic/token actor.
+  const selected=tokens.filter(t=>t.controlled);
+  if(selected.length===1) return selected[0];
+  if(selected.length>1) return null; // Ambiguous attacker, not an arbitrary choice.
+  return tokens.length===1 ? tokens[0] : null;
 }
 function tokenByUuid(uuid) {
   return canvas.tokens?.placeables?.find?.(t => t.document?.uuid === uuid) ?? null;
@@ -76,9 +84,13 @@ function unitFeet() { return Number(canvas.scene?.grid?.distance ?? 5) || 5; }
 function gridSize() { return Number(canvas.grid?.size ?? 100) || 100; }
 function center(token) {
   const doc=token?.document??token;
-  return token?.center ?? {
-    x:Number(doc?.x??0)+Number(doc?.width??1)*gridSize()/2,
-    y:Number(doc?.y??0)+Number(doc?.height??1)*gridSize()/2
+  const committed=doc?._source??doc;
+  if(!Number.isFinite(Number(committed?.x)) || !Number.isFinite(Number(committed?.y))) return null;
+  // Foundry's own token geometry also handles non-square token shapes.
+  if(typeof doc.getCenterPoint==="function") return doc.getCenterPoint(committed);
+  return {
+    x:Number(committed.x)+Number(committed.width??doc?.width??1)*gridSize()/2,
+    y:Number(committed.y)+Number(committed.height??doc?.height??1)*gridSize()/2
   };
 }
 function dist(a,b) {
@@ -201,56 +213,87 @@ function sizeAllowed(a,b) {
   const y=sizes.indexOf(b?.system?.traits?.size??"med");
   return x>=0 && y>=0 && y<=x+1;
 }
-/** Perform authorised forced movement through Foundry v14's native movement engine.
- * This runs on the GM client; obstacles and occupied cells are constrained by core.
- * No document.update fallback, since that could bypass collision detection.
+/** Convert Push distance to WHOLE grid squares. No rounding up.
+ */
+function pushSquares(feet) {
+  const gridFeet=unitFeet();
+  if(gridFeet>10) return {ok:false,reason:"grid-scale-exceeds-ten-feet",gridFeet};
+  if(gridFeet>feet) return {ok:false,reason:"grid-scale-exceeds-selected-push",gridFeet};
+  const squares=feet/gridFeet;
+  if(!Number.isInteger(squares)) return {ok:false,reason:"push-not-whole-grid-squares",gridFeet};
+  return {ok:true,squares,gridFeet};
+}
+/** Push the struck token away from the attacking token.
+ * Foundry owns wall/terrain constraints and movement completion. No separate
+ * collision checks, manual stepping or direct coordinate updates.
  */
 async function pushToken(source,target,feet) {
-  if(!source || !target || ![5,10].includes(Number(feet))) return false;
+  const rejected=reason=>({ok:false,reason});
+  if(!source || !target || ![5,10].includes(Number(feet)))
+    return rejected("invalid-movement-request");
+  const grid=pushSquares(Number(feet));
+  if(!grid.ok) return grid;
   const doc=target.document;
-  if(typeof doc?.move!=="function") return false;
-  const src=center(source), now=center(target);
-  const dx=now.x-src.x, dy=now.y-src.y;
-  const dominant=Math.max(Math.abs(dx),Math.abs(dy));
-  if(dominant<1)return false;
-  const distancePx=Number(feet)/unitFeet()*gridSize();
-  const destination={
-    x:now.x+(dx/dominant)*distancePx-Number(doc.width??1)*gridSize()/2,
-    y:now.y+(dy/dominant)*distancePx-Number(doc.height??1)*gridSize()/2
-  };
-  const snapped=canvas.grid?.getSnappedPoint?.(destination,{
-    mode:CONST.GRID_SNAPPING_MODES.TOP_LEFT_VERTEX
-  })??destination;
-  const before={x:Number(doc._source?.x??doc.x),y:Number(doc._source?.y??doc.y)};
-  const result=await doc.move({
-    x:snapped.x,y:snapped.y,
-    action:CONFIG.Token.movement.defaultAction,forced:true,snapped:true
-  },{
-    constrainOptions:{ignoreWalls:false,ignoreTokens:false,ignoreCost:true},
-    autoRotate:false
-  });
-  // Foundry returns true on success; partial movement can also change committed coordinates.
-  const after={x:Number(doc._source?.x??doc.x),y:Number(doc._source?.y??doc.y)};
-  return result===true || Math.hypot(after.x-before.x,after.y-before.y)>0.5;
+  if(typeof doc?.move!=="function") return rejected("movement-api-unavailable");
+  const origin=center(source), position=center(target);
+  if(!origin || !position) return rejected("token-position-unavailable");
+  const dx=position.x-origin.x, dy=position.y-origin.y;
+  const scale=Math.max(Math.abs(dx),Math.abs(dy));
+  if(scale<1) return rejected("tokens-overlap");
+  const distance=grid.squares*gridSize();
+  const from={x:Number(doc._source?.x??doc.x),y:Number(doc._source?.y??doc.y)};
+  const requested={x:from.x+dx/scale*distance,y:from.y+dy/scale*distance};
+  const snapped=typeof doc.getSnappedPosition==="function";
+  const to=snapped ? doc.getSnappedPosition(requested) : requested;
+  const waypoint={x:Math.round(to.x),y:Math.round(to.y),snapped};
+  if(Math.hypot(waypoint.x-from.x,waypoint.y-from.y)<0.5)
+    return rejected("no-available-grid-displacement");
+  try {
+    const completed=await doc.move(waypoint,{
+      constrainOptions:{ignoreWalls:false,ignoreCost:true},
+      autoRotate:false,showRuler:false
+    });
+    const after={x:Number(doc._source?.x??doc.x),y:Number(doc._source?.y??doc.y)};
+    const travelled=Math.hypot(after.x-from.x,after.y-from.y);
+    const moved=completed===true || travelled>0.5;
+    const result={
+      ok:moved,
+      reason:!moved?"blocked-by-movement-engine":completed===true?"moved":"partially-moved"
+    };
+    if(!moved) console.warn("QKWM | Native Push stopped",{
+      targetUuid:doc.uuid,from,requested,to,after,completed,
+      movementState:doc.movement?.state,constrained:doc.movement?.constrained
+    });
+    else debug("Push moved",{from,to,after,completed});
+    return result;
+  }catch(error) {
+    console.error("QKWM | Native Push failed",error);
+    return rejected("movement-exception");
+  }
 }
-
 async function doGMOperation(data, verifiedUserId) {
-  if(!game.user?.isGM || !verifiedUserId) return false;
+  const pushing=data?.mastery==="push";
+  const rejected=(reason)=>pushing ? {ok:false,reason} : false;
+  if(!game.user?.isGM || !verifiedUserId) return rejected("gm-identity-unavailable");
   const source=await fromUuid(data.actorUuid);
   const item=await fromUuid(data.itemUuid);
   const target=tokenByUuid(data.targetUuid);
-  if(!source || !item || item.parent?.uuid!==source.uuid || !target?.actor) return false;
+  if(!source || !item || item.parent?.uuid!==source.uuid || !target?.actor)
+    return rejected("actor-weapon-or-target-unavailable-on-gm");
   // SocketLib supplies this identity from the authenticated socket sender; never trust payload user IDs.
   const sender=game.users?.get?.(verifiedUserId);
   const required=CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER;
-  if(!sender?.active || (!sender.isGM&&!source.testUserPermission(sender,required))) return false;
+  if(!sender?.active || (!sender.isGM&&!source.testUserPermission(sender,required)))
+    return rejected("requester-is-not-authorized");
   const mastery=String(data.mastery??"");
-  if(!allowed(source,item,mastery) || !["graze","push","sap","slow","topple","vex"].includes(mastery)) return false;
+  if(!allowed(source,item,mastery) || !["graze","push","sap","slow","topple","vex"].includes(mastery))
+    return rejected("mastery-not-authorized-on-weapon");
   // Never let a client request an arbitrary mastery not available on the weapon.
   const alternate=[...(item.system?.masteryOptions??[])].map(option=>norm(option?.value??option));
-  if(masteryFor(item)!==mastery && !alternate.includes(mastery)) return false;
+  if(masteryFor(item)!==mastery && !alternate.includes(mastery))
+    return rejected("weapon-does-not-have-requested-mastery");
   const dedupe=String(data.id??"");
-  if(!dedupe || processed.has(dedupe)) return false;
+  if(!dedupe || processed.has(dedupe)) return rejected("duplicate-or-invalid-request");
   processed.add(dedupe);
   if(processed.size>2000) processed.clear();
   if(mastery==="graze") {
@@ -262,13 +305,15 @@ async function doGMOperation(data, verifiedUserId) {
     return true;
   }
   if(mastery==="push") {
-    if(!sizeAllowed(source,target.actor)||!setting("autoMovePush",true)) return false;
+    if(!sizeAllowed(source,target.actor)) return rejected("target-too-large");
+    if(!setting("autoMovePush",true)) return rejected("automatic-push-disabled");
     const sourceToken=tokenByUuid(data.sourceTokenUuid);
-    if(!sourceToken || sourceToken.actor?.uuid!==source.uuid) return false;
-    if(dist(sourceToken,target)>reach(item)+0.1) return false;
-    const feet=Number(data.feet);
-    if(![5,10].includes(feet)) return false;
-    return pushToken(sourceToken,target,feet);
+    if(!sourceToken || sourceToken.actor?.uuid!==source.uuid)
+      return rejected("attacking-token-not-on-gm-canvas");
+    if(![5,10].includes(Number(data.feet))) return rejected("invalid-push-distance");
+    // The native attack has already hit this target. Recalculating melee
+    // reach here incorrectly rejects legal ranged and slightly off-grid hits.
+    return pushToken(sourceToken,target,Number(data.feet));
   }
   if(mastery==="topple") {
     const ability=["str","dex"].includes(data.ability)?data.ability:"str";
@@ -305,17 +350,54 @@ async function requestOperation(ctx,mastery,target,extra={}) {
   };
   if(game.user?.isGM) return doGMOperation(data,game.user.id);
   if(!masterySocket) {
+    if(mastery==="push") return {ok:false,reason:"socketlib-not-initialized"};
     warn("SocketLib bridge unavailable. Check that SocketLib is active.");
     return false;
   }
   try {
-    // Player waits for the authoritative result from the GM's native movement/effect operation.
-    return await masterySocket.executeAsGM("resolveMastery",data) === true;
+    // The GM owns the movement operation. Push carries a reason back to
+    // the attacking player's UI instead of returning an opaque false.
+    const response=await masterySocket.executeAsGM("resolveMastery",data);
+    if(mastery==="push")
+      return response && typeof response==="object" && typeof response.ok==="boolean"
+        ? response : {ok:response===true,reason:"unexpected-gm-response"};
+    return response===true;
   } catch(error) {
     console.error("QKWM | GM mastery request failed",error);
+    if(mastery==="push") return {ok:false,reason:"socketlib-remote-error"};
     ui.notifications?.warn?.("Weapon Mastery: GM action failed. Check the GM console.");
     return false;
   }
+}
+function pushFailureText(reason,gridFeet,feet) {
+  if(reason==="grid-scale-exceeds-ten-feet") return "Push failed as grid scale exceeds 10ft.";
+  if(reason==="grid-scale-exceeds-selected-push")
+    return `Push failed: the scene grid is ${gridFeet}ft per square, exceeding the selected ${feet}ft Push.`;
+  if(reason==="push-not-whole-grid-squares")
+    return `Push failed: ${feet}ft does not equal a whole number of ${gridFeet}ft grid squares.`;
+  const reasons={
+    "gm-identity-unavailable":"The GM could not verify this request.",
+    "actor-weapon-or-target-unavailable-on-gm":"The GM could not resolve the attacker, weapon or target on this scene.",
+    "requester-is-not-authorized":"The requester does not own the attacking actor.",
+    "mastery-not-authorized-on-weapon":"The attacking actor cannot use this weapon's mastery.",
+    "weapon-does-not-have-requested-mastery":"This weapon does not have Push mastery.",
+    "duplicate-or-invalid-request":"This Push request was invalid or already processed.",
+    "target-too-large":"This creature is too large to push.",
+    "automatic-push-disabled":"Automatic Push movement is disabled in module settings.",
+    "attacking-token-not-on-gm-canvas":"The GM cannot find the attacking token on their active scene.",
+    "invalid-push-distance":"The requested Push distance was invalid.",
+    "invalid-movement-request":"The Push movement request was invalid.",
+    "movement-api-unavailable":"Foundry's token movement API is unavailable for this target.",
+    "token-position-unavailable":"The attacker or target position is unavailable.",
+    "tokens-overlap":"The attacker and target occupy the same centre.",
+    "no-available-grid-displacement":"No new grid position is available in the Push direction.",
+    "blocked-by-movement-engine":"Foundry stopped the movement, potentially due to walls, surfaces or another movement restriction.",
+    "movement-exception":"Foundry raised an error while attempting to move the token. Check the GM console.",
+    "socketlib-not-initialized":"SocketLib has not initialized.",
+    "socketlib-remote-error":"SocketLib could not complete the request on the GM client.",
+    "unexpected-gm-response":"The GM returned an unexpected Push result."
+  };
+  return reasons[reason]??"The GM could not complete the movement.";
 }
 /**
  * Nick changes the timing of a Light-weapon extra attack, not which weapon,
@@ -410,11 +492,36 @@ function otherCleaveTargets(ctx,first) {
     dist(first,t)<=5.1 && dist(ctx.token,t)<=reach(ctx.item)+0.1);
 }
 function light(item) { return item?.type==="weapon"&&hasProperty(item,"lgt")&&Number(item.system?.quantity??1)>0; }
+function equippedWeapons(actor) {
+  // Foundry actor.items is a Collection; always iterate its document values.
+  const items=actor?.items;
+  return items?.contents ?? (typeof items?.values==="function" ? [...items.values()] : [...(items??[])]);
+}
 function nickOffhands(ctx) {
   if(!light(ctx.item))return [];
-  return [...(ctx.actor.items??[])].filter(item=>
-    item.id!==ctx.item.id&&item.system?.equipped&&light(item) &&
-    [...(item.system?.activities?.values?.()??[])].some(a=>a.type==="attack"));
+  return equippedWeapons(ctx.actor).filter(item=>
+    item.id!==ctx.item.id && light(item) && item.system?.equipped!==false
+  );
+}
+/** Nick is a reminder: do not require the player to pre-equip a second weapon
+ * merely to tell them how the Nick/Light extra attack is performed.
+ */
+async function maybePostNickReminder(ctx, roll) {
+  if(!ctx?.actor || !ctx.item || !light(ctx.item))return false;
+  const mastery=masteryFor(ctx.item,roll);
+  const ownsNick=mastery==="nick" && allowed(ctx.actor,ctx.item,"nick");
+  const alternatives=nickOffhands(ctx);
+  const masteredNickAlternative=alternatives.filter(i=>
+    masteryFor(i)==="nick" && allowed(ctx.actor,i,"nick")
+  );
+  if(!ownsNick && !masteredNickAlternative.length)return false;
+  if(usedThisTurn(ctx.actor,"nick"))return false;
+  const combat=game.combat;
+  if(combat?.started && combat.combatant?.actor?.uuid!==ctx.actor.uuid)return false;
+  const choices=ownsNick?alternatives:masteredNickAlternative;
+  await postNickReminder(ctx.actor,choices);
+  once(ctx.actor,"nick"); // Restricts reminders, never consumes an attack.
+  return true;
 }
 
 function knownHit(roll,target) {
@@ -436,15 +543,24 @@ async function onNativeAttackCompleted(rolls,data) {
   if(activity?.item?.type!=="weapon")return;
   if(!actor || !rolls?.length || (!actor.isOwner&&!game.user.isGM))return;
   if(pendingAttacks.has(actor.uuid))return;
+  // Nick is an attack-timing reminder, not a damage result. Display it
+  // immediately after the attack, BEFORE the normal damage configuration.
+  const nickCtx=pending.get(activity)??attackContext(activity);
+  let nickHandled=false;
+  try {
+    nickHandled=await maybePostNickReminder(nickCtx,rolls[0]);
+  }catch(error) {
+    console.error("QKWM | Nick chat reminder failed",error);
+    ui.notifications?.warn?.("Weapon Mastery: Nick reminder could not be posted.");
+  }
   // Generic attack -> damage chaining belongs to Smart 5e Automation.
-  // Wait for the player's normal damage dialog before mastery decisions.
   try {
     await game.qkSmart5e?.promptAttackDamage?.(rolls,data);
   } catch(error) {
     console.error("QKWM | Smart 5e damage prompt failed",error);
     ui.notifications?.warn?.("Could not open the normal Damage dialog; use Damage in chat.");
   }
-  await onNativeAttack(rolls,data);
+  await onNativeAttack(rolls,data,{nickHandled});
 }
 function onNativePreAttack(config) {
   const ctx=attackContext(config?.subject);
@@ -468,7 +584,7 @@ function onNativePreAttack(config) {
     }
   }
 }
-async function onNativeAttack(rolls,data) {
+async function onNativeAttack(rolls,data,{nickHandled=false}={}) {
   const activity=data?.subject;
   const ctx=pending.get(activity)??attackContext(activity);
   pending.delete(activity);
@@ -487,22 +603,9 @@ async function onNativeAttack(rolls,data) {
   if(!eligible&&mastery&&setting("blockedMasteryWarning",true)) {
     debug("Mastery not selected",ctx.actor.name,ctx.item.name,mastery);
   }
-  // Nick is a rules reminder, NOT an automated weapon selection or attack.
-  // The qualifying Light extra attack can be made with a different weapon
-  // that has Nick, or by attacking with the Nick weapon first.
-  const offhands=nickOffhands(ctx);
-  const nickOptions=offhands.filter(i=>masteryFor(i)==="nick"&&allowed(ctx.actor,i,"nick"));
-  const nickEligible=light(ctx.item) && (
-    (mastery==="nick" && eligible && offhands.length>0) || nickOptions.length>0
-  );
-  if(nickEligible && !usedThisTurn(ctx.actor,"nick")
-    && (!game.combat?.started || game.combat?.combatant?.actor?.uuid===ctx.actor.uuid)) {
-    const alternatives=mastery==="nick"&&eligible?offhands:nickOptions;
-    if(alternatives.length) {
-      await postNickReminder(ctx.actor,alternatives);
-      once(ctx.actor,"nick"); // Reminder only; does not consume the in-game attack.
-    }
-  }
+  // Direct attack resolution can also be invoked independently in tests.
+  // The normal postRollAttack hook already posted Nick before damage.
+  if(!nickHandled)await maybePostNickReminder(ctx,roll);
   if(!eligible) return;
   if(!selectedTarget && setting("showNoTargetWarning",true)) {
     ui.notifications?.warn?.("Select one creature before rolling a weapon attack to resolve mastery effects.");
@@ -531,17 +634,28 @@ async function onNativeAttack(rolls,data) {
     }
   }else if(mastery==="push") {
     if(!sizeAllowed(ctx.actor,selectedTarget.actor))return;
+    if(!ctx.token?.document?.uuid) {
+      ui.notifications?.warn?.("Push: Select the token making this attack; the attacker is ambiguous or not on the scene.");
+      return;
+    }
     const feet=await choose("Push Mastery — Move Target",[
       {label:"Push 10 feet",value:10},
       {label:"Push 5 feet",value:5}
     ]);
     if([5,10].includes(feet)) {
-      const moved=setting("autoMovePush",true)
-        ? await requestOperation(ctx,"push",selectedTarget,{feet}):false;
+      const result=setting("autoMovePush",true)
+        ? await requestOperation(ctx,"push",selectedTarget,{feet})
+        : {ok:false,reason:"automatic-push-disabled"};
+      const moved=result?.ok===true;
       await detailCard(ctx.actor,"push",moved
         ?`${label(selectedTarget)} pushed by native Foundry movement (up to ${feet} ft).`
-        :`Push could not move ${label(selectedTarget)}. GM may move the target manually.`);
-      if(!moved) ui.notifications?.warn?.("Push was blocked or rejected; token was not moved.");
+        :`Push could not move ${label(selectedTarget)}: ${pushFailureText(result?.reason,result?.gridFeet,feet)}`);
+      if(!moved) {
+        console.warn("QKWM | Push rejected", {reason:result?.reason??"unknown",feet});
+        const gridFailure=["grid-scale-exceeds-ten-feet","grid-scale-exceeds-selected-push","push-not-whole-grid-squares"].includes(result?.reason);
+        const message=pushFailureText(result?.reason,result?.gridFeet,feet);
+        ui.notifications?.warn?.(gridFailure ? message : `Push: ${message} [${result?.reason??"unknown"}]`);
+      }
     }
   }else if(mastery==="sap"||mastery==="slow"||mastery==="vex") {
     const requested=await requestOperation(ctx,mastery,selectedTarget);
