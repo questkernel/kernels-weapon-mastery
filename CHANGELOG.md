@@ -1,5 +1,13 @@
 # Kernel's Weapon Mastery — Changelog
 
+## 3.0.1-dev.5 — Push on 50-ft and other large-scale scene grids (development)
+
+- Reproduced the failure using the exported Otari scene's settings: 100 px cells, 50 feet per cell, no scene walls or movement regions.
+- Stop forcing every 5/10-foot Push through grid snapping. When Push is shorter than a cell or otherwise a fractional number of cells, send its real pixel displacement as an **unsnapped** waypoint to native Foundry movement.
+- Retain normal token-aware snapping for whole-cell pushes on conventional 5-ft combat maps; retain native wall constraints for either mode.
+- Added Otari-scale regression coverage for 5-foot (10 px) and 10-foot (20 px) pushes alongside existing socket, permission, and movement tests.
+- Tests pass on RIG. Live in-world test on Otari remains outstanding; no changes to the scene or its grid settings.
+
 ## 3.0.1-dev.4 — Rebuilt Push execution path (development, not released)
 
 - Replaced the preceding Push movement/partial-move step loop with a single Foundry v14 TokenDocument.move call; core alone constrains walls, terrain and path completion. No direct position updates or separate collision algorithm.
