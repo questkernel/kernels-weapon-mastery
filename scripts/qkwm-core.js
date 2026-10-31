@@ -2,7 +2,7 @@
  * No external combat automation library. */
 const QKWM = globalThis.KernelsWeaponMastery = globalThis.KernelsWeaponMastery ?? {};
 QKWM.ID = "kernels-weapon-mastery";
-QKWM.VERSION = "3.0.1-dev.5";
+QKWM.VERSION = "3.0.1-dev.6";
 QKWM.SOCKET = "module.kernels-weapon-mastery";
 QKWM.MASTERIES = new Set(["cleave", "graze", "nick", "push", "sap", "slow", "topple", "vex"]);
 QKWM.PHB_WEAPON_MASTERIES = Object.freeze({
@@ -213,6 +213,16 @@ function sizeAllowed(a,b) {
   const y=sizes.indexOf(b?.system?.traits?.size??"med");
   return x>=0 && y>=0 && y<=x+1;
 }
+/** Convert Push distance to WHOLE grid squares. No rounding up.
+ */
+function pushSquares(feet) {
+  const gridFeet=unitFeet();
+  if(gridFeet>10) return {ok:false,reason:"grid-scale-exceeds-ten-feet",gridFeet};
+  if(gridFeet>feet) return {ok:false,reason:"grid-scale-exceeds-selected-push",gridFeet};
+  const squares=feet/gridFeet;
+  if(!Number.isInteger(squares)) return {ok:false,reason:"push-not-whole-grid-squares",gridFeet};
+  return {ok:true,squares,gridFeet};
+}
 /** Push the struck token away from the attacking token.
  * Foundry owns wall/terrain constraints and movement completion. No separate
  * collision checks, manual stepping or direct coordinate updates.
@@ -221,6 +231,8 @@ async function pushToken(source,target,feet) {
   const rejected=reason=>({ok:false,reason});
   if(!source || !target || ![5,10].includes(Number(feet)))
     return rejected("invalid-movement-request");
+  const grid=pushSquares(Number(feet));
+  if(!grid.ok) return grid;
   const doc=target.document;
   if(typeof doc?.move!=="function") return rejected("movement-api-unavailable");
   const origin=center(source), position=center(target);
@@ -228,15 +240,10 @@ async function pushToken(source,target,feet) {
   const dx=position.x-origin.x, dy=position.y-origin.y;
   const scale=Math.max(Math.abs(dx),Math.abs(dy));
   if(scale<1) return rejected("tokens-overlap");
-  const distance=Number(feet)/unitFeet()*gridSize();
+  const distance=grid.squares*gridSize();
   const from={x:Number(doc._source?.x??doc.x),y:Number(doc._source?.y??doc.y)};
   const requested={x:from.x+dx/scale*distance,y:from.y+dy/scale*distance};
-  // A tactical scene might have 5 ft per cell, while an overland/town map
-  // may use 50 ft per cell (Otari). A 5/10-ft Push must still move its true
-  // physical distance. Snapping a fractional-cell Push erases that movement.
-  const cells=Number(feet)/unitFeet();
-  const wholeCells=Math.abs(cells-Math.round(cells))<1e-6;
-  const snapped=wholeCells && typeof doc.getSnappedPosition==="function";
+  const snapped=typeof doc.getSnappedPosition==="function";
   const to=snapped ? doc.getSnappedPosition(requested) : requested;
   const waypoint={x:Math.round(to.x),y:Math.round(to.y),snapped};
   if(Math.hypot(waypoint.x-from.x,waypoint.y-from.y)<0.5)
@@ -362,7 +369,12 @@ async function requestOperation(ctx,mastery,target,extra={}) {
     return false;
   }
 }
-function pushFailureText(reason) {
+function pushFailureText(reason,gridFeet,feet) {
+  if(reason==="grid-scale-exceeds-ten-feet") return "Push failed as grid scale exceeds 10ft.";
+  if(reason==="grid-scale-exceeds-selected-push")
+    return `Push failed: the scene grid is ${gridFeet}ft per square, exceeding the selected ${feet}ft Push.`;
+  if(reason==="push-not-whole-grid-squares")
+    return `Push failed: ${feet}ft does not equal a whole number of ${gridFeet}ft grid squares.`;
   const reasons={
     "gm-identity-unavailable":"The GM could not verify this request.",
     "actor-weapon-or-target-unavailable-on-gm":"The GM could not resolve the attacker, weapon or target on this scene.",
@@ -637,10 +649,12 @@ async function onNativeAttack(rolls,data,{nickHandled=false}={}) {
       const moved=result?.ok===true;
       await detailCard(ctx.actor,"push",moved
         ?`${label(selectedTarget)} pushed by native Foundry movement (up to ${feet} ft).`
-        :`Push could not move ${label(selectedTarget)}: ${pushFailureText(result?.reason)}`);
+        :`Push could not move ${label(selectedTarget)}: ${pushFailureText(result?.reason,result?.gridFeet,feet)}`);
       if(!moved) {
         console.warn("QKWM | Push rejected", {reason:result?.reason??"unknown",feet});
-        ui.notifications?.warn?.(`Push: ${pushFailureText(result?.reason)} [${result?.reason??"unknown"}]`);
+        const gridFailure=["grid-scale-exceeds-ten-feet","grid-scale-exceeds-selected-push","push-not-whole-grid-squares"].includes(result?.reason);
+        const message=pushFailureText(result?.reason,result?.gridFeet,feet);
+        ui.notifications?.warn?.(gridFailure ? message : `Push: ${message} [${result?.reason??"unknown"}]`);
       }
     }
   }else if(mastery==="sap"||mastery==="slow"||mastery==="vex") {
