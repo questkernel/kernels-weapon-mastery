@@ -67,12 +67,13 @@ const foe={uuid:"Actor.foe",name:"Hidden Monster",type:"npc",hasPlayerOwner:fals
   async toggleStatusEffect(name){conditions.push(name);}
 };
 const mainToken={id:"main",actor,center:{x:50,y:50},document:{uuid:"Scene.a.Token.main",x:0,y:0,hidden:false}};
-const targetToken={id:"target",actor:foe,center:{x:150,y:50},document:{
-  uuid:"Scene.a.Token.target",x:100,y:0,hidden:false,
+const targetToken={id:"target",actor:foe,center:{x:150,y:50},
   getSnappedPosition(p){
     snapCalls.push({...p});
     return {x:Math.round(p.x/100)*100,y:Math.round(p.y/100)*100};
   },
+  document:{
+  uuid:"Scene.a.Token.target",x:100,y:0,hidden:false,
   async move(p,options){
     moveCalls.push({position:p,options});
     if(!moveResult) {
@@ -257,7 +258,7 @@ async function run(){
   assert.equal(moveCalls.at(-1).options.constrainOptions.ignoreWalls,false,"Foundry wall collisions respected");
   assert.equal(moveCalls.at(-1).options.constrainOptions.ignoreCost,true,"Forced displacement is not movement-cost limited");
   assert.equal(moveCalls.at(-1).options.constrainOptions.ignoreTokens,undefined,"No invented token-collision option");
-  assert.ok(snapCalls.length,"Use native TokenDocument snapping instead of a generic grid point");
+  assert.ok(snapCalls.length,"Use canvas Token snapping instead of generic grid snapping");
   assert.equal(targetToken.document.x,300,"Target moved exactly two squares by GM native move");
   selection=5;
   moveResult=false;
@@ -267,12 +268,39 @@ async function run(){
   assert.equal(targetToken.document.x,100,"Core rejection must not update token coordinates");
   assert.ok(warnings.length>prevWarnings,"Blocked Push warns the player");
   assert.equal(socketCalls.at(-1).payload.feet,5,"Player can select 5 ft");
+  assert.ok(warnings.at(-1).includes("blocked-by-movement-engine"),"Blocked Push identifies the movement engine");
+  // A ranged weapon must use its ranged attack distance, never 5-ft melee reach.
+  moveResult=true;
+  targetToken.document.x=600;targetToken.document.y=0;
+  item.system.attackType="ranged";
+  item.system.range={value:100,long:400,units:"ft"};
+  assert.equal(js("pushWeaponRange")(item),400,"Ranged Push checks long-range weapon distance");
+  const rangedResult=await js("doGMOperation")({
+    id:"ranged-push",mastery:"push",feet:5,
+    actorUuid:actor.uuid,itemUuid:item.uuid,
+    sourceTokenUuid:mainToken.document.uuid,targetUuid:targetToken.document.uuid
+  },"gm");
+  assert.equal(rangedResult.ok,true,"Ranged weapon Push works outside melee reach");
+  assert.equal(targetToken.document.x,700,"Remote ranged hit moves its target one square");
+  item.system.attackType="melee";
+  item.system.range={reach:5,units:"ft"};
+  const meleeResult=await js("doGMOperation")({
+    id:"melee-out-of-range",mastery:"push",feet:5,
+    actorUuid:actor.uuid,itemUuid:item.uuid,
+    sourceTokenUuid:mainToken.document.uuid,targetUuid:targetToken.document.uuid
+  },"gm");
+  assert.equal(meleeResult.ok,false,"Melee weapon cannot Push an arbitrarily distant token");
+  assert.equal(meleeResult.reason,"target-outside-weapon-range","GM gives the actual range rejection reason");
+  delete item.system.attackType;
+  delete item.system.range;
   // Native movement can report false when a wall clips the path after displacement.
   // It should count as a successful partial Push without bypassing collision.
+  moveResult=false;
   partialMove=true;
   targetToken.document.x=100;
   const partial=await js("pushToken")(mainToken,targetToken,10);
-  assert.equal(partial,true,"Native wall-clipped displacement counts as a partial Push");
+  assert.equal(partial.ok,true,"Native wall-clipped displacement counts as a partial Push");
+  assert.equal(partial.reason,"partially-moved","Partial Push has explicit reason");
   assert.equal(targetToken.document.x,150,"Partial movement uses only the native result");
   partialMove=false;
   moveResult=true;
@@ -291,7 +319,8 @@ async function run(){
     actorUuid:actor.uuid,itemUuid:item.uuid,
     sourceTokenUuid:mainToken.document.uuid,targetUuid:targetToken.document.uuid
   });
-  assert.equal(forged,false,"Unowned actor cannot be moved by forged client identity");
+  assert.equal(forged.ok,false,"Unowned actor cannot be moved by forged client identity");
+  assert.equal(forged.reason,"requester-is-not-authorized","Player receives a permission rejection reason");
   assert.equal(moveCalls.length,callsBefore,"Forged request never reached movement");
 
   // Cleave stays on the attacker's own client: it requires no GM socket.
