@@ -275,6 +275,7 @@ async function run(){
   item.system.attackType="ranged";
   item.system.range={value:100,long:400,units:"ft"};
   assert.equal(js("pushWeaponRange")(item),400,"Ranged Push checks long-range weapon distance");
+  game.user=gm;
   const rangedResult=await js("doGMOperation")({
     id:"ranged-push",mastery:"push",feet:5,
     actorUuid:actor.uuid,itemUuid:item.uuid,
@@ -291,6 +292,7 @@ async function run(){
   },"gm");
   assert.equal(meleeResult.ok,false,"Melee weapon cannot Push an arbitrarily distant token");
   assert.equal(meleeResult.reason,"target-outside-weapon-range","GM gives the actual range rejection reason");
+  game.user=player;
   delete item.system.attackType;
   delete item.system.range;
   // Native movement can report false when a wall clips the path after displacement.
