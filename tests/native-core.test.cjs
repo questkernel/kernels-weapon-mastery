@@ -67,13 +67,12 @@ const foe={uuid:"Actor.foe",name:"Hidden Monster",type:"npc",hasPlayerOwner:fals
   async toggleStatusEffect(name){conditions.push(name);}
 };
 const mainToken={id:"main",actor,center:{x:50,y:50},document:{uuid:"Scene.a.Token.main",x:0,y:0,hidden:false}};
-const targetToken={id:"target",actor:foe,center:{x:150,y:50},
+const targetToken={id:"target",actor:foe,center:{x:150,y:50},document:{
+  uuid:"Scene.a.Token.target",x:100,y:0,hidden:false,
   getSnappedPosition(p){
     snapCalls.push({...p});
     return {x:Math.round(p.x/100)*100,y:Math.round(p.y/100)*100};
   },
-  document:{
-  uuid:"Scene.a.Token.target",x:100,y:0,hidden:false,
   async move(p,options){
     moveCalls.push({position:p,options});
     if(!moveResult) {
@@ -258,7 +257,7 @@ async function run(){
   assert.equal(moveCalls.at(-1).options.constrainOptions.ignoreWalls,false,"Foundry wall collisions respected");
   assert.equal(moveCalls.at(-1).options.constrainOptions.ignoreCost,true,"Forced displacement is not movement-cost limited");
   assert.equal(moveCalls.at(-1).options.constrainOptions.ignoreTokens,undefined,"No invented token-collision option");
-  assert.ok(snapCalls.length,"Use canvas Token snapping instead of generic grid snapping");
+  assert.ok(snapCalls.length,"Use native TokenDocument snapping rather than generic grid snapping");
   assert.equal(targetToken.document.x,300,"Target moved exactly two squares by GM native move");
   selection=5;
   moveResult=false;
