@@ -281,10 +281,24 @@ async function doGMOperation(data, verifiedUserId) {
     return true;
   }
   if(mastery==="push") {
-    if(!sizeAllowed(source,target.actor)||!setting("autoMovePush",true)) return false;
+    if(!sizeAllowed(source,target.actor)) {
+      debug("Push rejected: target too large", {targetUuid:data.targetUuid});
+      return false;
+    }
+    if(!setting("autoMovePush",true)) {
+      debug("Push rejected: automatic movement disabled");
+      return false;
+    }
     const sourceToken=tokenByUuid(data.sourceTokenUuid);
-    if(!sourceToken || sourceToken.actor?.uuid!==source.uuid) return false;
-    if(dist(sourceToken,target)>reach(item)+0.1) return false;
+    if(!sourceToken || sourceToken.actor?.uuid!==source.uuid) {
+      debug("Push rejected: attacking token unavailable on GM canvas", {sourceTokenUuid:data.sourceTokenUuid});
+      return false;
+    }
+    const distance=dist(sourceToken,target), weaponReach=reach(item);
+    if(distance>weaponReach+0.1) {
+      debug("Push rejected: attacker beyond weapon reach", {distance,weaponReach});
+      return false;
+    }
     const feet=Number(data.feet);
     if(![5,10].includes(feet)) return false;
     return pushToken(sourceToken,target,feet);
