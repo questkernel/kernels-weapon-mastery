@@ -2,7 +2,7 @@
  * No external combat automation library. */
 const QKWM = globalThis.KernelsWeaponMastery = globalThis.KernelsWeaponMastery ?? {};
 QKWM.ID = "kernels-weapon-mastery";
-QKWM.VERSION = "3.0.1-dev.2";
+QKWM.VERSION = "3.0.1-dev.3";
 QKWM.SOCKET = "module.kernels-weapon-mastery";
 QKWM.MASTERIES = new Set(["cleave", "graze", "nick", "push", "sap", "slow", "topple", "vex"]);
 QKWM.PHB_WEAPON_MASTERIES = Object.freeze({
@@ -94,6 +94,18 @@ function dist(a,b) {
   const halfH=(Number(ad?.height??1)+Number(bd?.height??1))*gridSize()/2;
   const gap=Math.max(0,Math.abs(p.x-q.x)-halfW,Math.abs(p.y-q.y)-halfH);
   return (Math.ceil(gap/gridSize())+1)*unitFeet();
+}
+function pushWeaponRange(item) {
+  const range=item?.system?.range??{};
+  const kind=item?.system?.attackType??CONFIG.DND5E?.weaponTypeMap?.[item?.system?.type?.value];
+  // The Heavy Crossbow is ranged, not a 5-foot melee weapon. D&D5e's
+  // weapon data provides the attack range and reach separately.
+  if(kind==="ranged") {
+    const long=Number(range.long??range.value);
+    return Number.isFinite(long)&&long>0 ? long : null;
+  }
+  const reach=Number(range.reach);
+  return Number.isFinite(reach)&&reach>0 ? reach : hasProperty(item,"rch") ? 10 : 5;
 }
 function reach(item) { return hasProperty(item,"rch") ? 10 : 5; }
 function isDead(token) {
@@ -207,69 +219,77 @@ function sizeAllowed(a,b) {
   const y=sizes.indexOf(b?.system?.traits?.size??"med");
   return x>=0 && y>=0 && y<=x+1;
 }
-/** Move a struck token away from its attacker using Foundry v14's normal
- * constrained movement. The core engine clips the path at blocking walls.
- * No custom collision test or document.update fallback may bypass those walls.
+/** Move a struck token away from its attacker through Foundry's native
+ * constrained movement. Do not bypass walls or apply a blind position update.
  */
 async function pushToken(source,target,feet) {
-  if(!source || !target || ![5,10].includes(Number(feet))) return false;
+  const failed=(reason)=>({ok:false,reason});
+  if(!source || !target || ![5,10].includes(Number(feet))) return failed("invalid-movement-request");
   const doc=target.document;
-  if(typeof doc?.move!=="function") return false;
+  if(typeof doc?.move!=="function") return failed("movement-api-unavailable");
   const src=center(source), now=center(target);
-  if(!src || !now) return false;
+  if(!src || !now) return failed("token-position-unavailable");
   const dx=now.x-src.x, dy=now.y-src.y;
   const dominant=Math.max(Math.abs(dx),Math.abs(dy));
-  if(dominant<1) return false;
+  if(dominant<1) return failed("tokens-overlap");
   const distancePx=Number(feet)/unitFeet()*gridSize();
   const requested={
     x:now.x+(dx/dominant)*distancePx-Number(doc.width??1)*gridSize()/2,
     y:now.y+(dy/dominant)*distancePx-Number(doc.height??1)*gridSize()/2
   };
-  // TokenDocument knows its own size, scene grid and snapping rules.
-  // Snapping a generic point to TOP_LEFT_VERTEX gives wrong destinations
-  // for some token shapes and grid configurations.
-  const destination=doc.getSnappedPosition?.(requested)??requested;
+  // getSnappedPosition belongs to the Token placeable, NOT TokenDocument.
+  const snapped=target.getSnappedPosition?.(requested);
+  const destination=snapped??requested;
   const before={x:Number(doc._source?.x??doc.x),y:Number(doc._source?.y??doc.y)};
-  const waypoint={x:Math.round(destination.x),y:Math.round(destination.y),snapped:true};
-  if(waypoint.x===before.x && waypoint.y===before.y) {
-    debug("Push has no displaced grid position", {targetUuid:doc.uuid,requested,waypoint});
-    return false;
+  const waypoint={
+    x:Math.round(destination.x),y:Math.round(destination.y),
+    snapped:!!snapped
+  };
+  if(waypoint.x===before.x && waypoint.y===before.y)
+    return failed("no-available-grid-displacement");
+  try {
+    const completed=await doc.move(waypoint,{
+      constrainOptions:{ignoreWalls:false,ignoreCost:true},
+      autoRotate:false,pan:false,showRuler:false
+    });
+    const after={x:Number(doc._source?.x??doc.x),y:Number(doc._source?.y??doc.y)};
+    const displaced=Math.hypot(after.x-before.x,after.y-before.y)>0.5;
+    const outcome={ok:displaced,reason:displaced?(completed?"moved":"partially-moved"):"blocked-by-movement-engine"};
+    debug("Push native movement",{
+      targetUuid:doc.uuid,feet,before,requested,waypoint,after,
+      completed,displaced,reason:outcome.reason,
+      movementState:doc.movement?.state,
+      movementConstrained:doc.movement?.constrained
+    });
+    return outcome;
+  }catch(error) {
+    console.error("QKWM | Native Push movement failed",error);
+    return failed("movement-exception");
   }
-  // forced and ignoreTokens are not TokenDocument.move options in v14.
-  // In particular, ignoring movement cost does NOT ignore wall collision.
-  const completed=await doc.move(waypoint,{
-    constrainOptions:{ignoreWalls:false,ignoreCost:true},
-    autoRotate:false,pan:false,showRuler:false
-  });
-  const after={x:Number(doc._source?.x??doc.x),y:Number(doc._source?.y??doc.y)};
-  const displaced=Math.hypot(after.x-before.x,after.y-before.y)>0.5;
-  debug("Push native movement",{
-    targetUuid:doc.uuid,feet,before,requested,waypoint,after,
-    completed,displaced,
-    movementState:doc.movement?.state,
-    movementConstrained:doc.movement?.constrained
-  });
-  // A wall can stop the path short; Foundry reports false even if the
-  // token was moved part-way. Report success only for actual displacement.
-  return displaced;
 }
 async function doGMOperation(data, verifiedUserId) {
-  if(!game.user?.isGM || !verifiedUserId) return false;
+  const pushing=data?.mastery==="push";
+  const rejected=(reason)=>pushing ? {ok:false,reason} : false;
+  if(!game.user?.isGM || !verifiedUserId) return rejected("gm-identity-unavailable");
   const source=await fromUuid(data.actorUuid);
   const item=await fromUuid(data.itemUuid);
   const target=tokenByUuid(data.targetUuid);
-  if(!source || !item || item.parent?.uuid!==source.uuid || !target?.actor) return false;
+  if(!source || !item || item.parent?.uuid!==source.uuid || !target?.actor)
+    return rejected("actor-weapon-or-target-unavailable-on-gm");
   // SocketLib supplies this identity from the authenticated socket sender; never trust payload user IDs.
   const sender=game.users?.get?.(verifiedUserId);
   const required=CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER;
-  if(!sender?.active || (!sender.isGM&&!source.testUserPermission(sender,required))) return false;
+  if(!sender?.active || (!sender.isGM&&!source.testUserPermission(sender,required)))
+    return rejected("requester-is-not-authorized");
   const mastery=String(data.mastery??"");
-  if(!allowed(source,item,mastery) || !["graze","push","sap","slow","topple","vex"].includes(mastery)) return false;
+  if(!allowed(source,item,mastery) || !["graze","push","sap","slow","topple","vex"].includes(mastery))
+    return rejected("mastery-not-authorized-on-weapon");
   // Never let a client request an arbitrary mastery not available on the weapon.
   const alternate=[...(item.system?.masteryOptions??[])].map(option=>norm(option?.value??option));
-  if(masteryFor(item)!==mastery && !alternate.includes(mastery)) return false;
+  if(masteryFor(item)!==mastery && !alternate.includes(mastery))
+    return rejected("weapon-does-not-have-requested-mastery");
   const dedupe=String(data.id??"");
-  if(!dedupe || processed.has(dedupe)) return false;
+  if(!dedupe || processed.has(dedupe)) return rejected("duplicate-or-invalid-request");
   processed.add(dedupe);
   if(processed.size>2000) processed.clear();
   if(mastery==="graze") {
@@ -281,26 +301,19 @@ async function doGMOperation(data, verifiedUserId) {
     return true;
   }
   if(mastery==="push") {
-    if(!sizeAllowed(source,target.actor)) {
-      debug("Push rejected: target too large", {targetUuid:data.targetUuid});
-      return false;
-    }
-    if(!setting("autoMovePush",true)) {
-      debug("Push rejected: automatic movement disabled");
-      return false;
-    }
+    if(!sizeAllowed(source,target.actor)) return rejected("target-too-large");
+    if(!setting("autoMovePush",true)) return rejected("automatic-push-disabled");
     const sourceToken=tokenByUuid(data.sourceTokenUuid);
-    if(!sourceToken || sourceToken.actor?.uuid!==source.uuid) {
-      debug("Push rejected: attacking token unavailable on GM canvas", {sourceTokenUuid:data.sourceTokenUuid});
-      return false;
-    }
-    const distance=dist(sourceToken,target), weaponReach=reach(item);
-    if(distance>weaponReach+0.1) {
-      debug("Push rejected: attacker beyond weapon reach", {distance,weaponReach});
-      return false;
+    if(!sourceToken || sourceToken.actor?.uuid!==source.uuid)
+      return rejected("attacking-token-not-on-gm-canvas");
+    const distance=dist(sourceToken,target), permittedRange=pushWeaponRange(item);
+    if(permittedRange===null) return rejected("weapon-range-unavailable");
+    if(distance>permittedRange+0.1) {
+      debug("Push rejected: target beyond attack range", {distance,permittedRange});
+      return rejected("target-outside-weapon-range");
     }
     const feet=Number(data.feet);
-    if(![5,10].includes(feet)) return false;
+    if(![5,10].includes(feet)) return rejected("invalid-push-distance");
     return pushToken(sourceToken,target,feet);
   }
   if(mastery==="topple") {
