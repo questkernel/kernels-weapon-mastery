@@ -20,7 +20,7 @@ const messages=[];
 let number=0, damageApplied=[],effects=[],conditions=[],saveDC=0;
 let selection=null,extraAttacks=0,extraDamages=0,extraBonus="";
 let cleaveAttacks=0,cleaveDamageCards=[],cleaveOutcome={isSuccess:true,total:18,isCritical:false};
-let moveResult=true,partialMove=false,moveCalls=[],snapCalls=[],socketCalls=[],warnings=[],dialogs=[];
+let moveResult=true,partialMove=false,wallAtX=null,moveCalls=[],snapCalls=[],socketCalls=[],warnings=[],dialogs=[];
 const socketHandlers={};
 const gm={id:"gm",active:true,isGM:true};
 const player={id:"player",active:true,isGM:false,targets:new Set()};
@@ -75,7 +75,7 @@ const targetToken={id:"target",actor:foe,center:{x:150,y:50},document:{
   },
   async move(p,options){
     moveCalls.push({position:p,options});
-    if(!moveResult) {
+    if(this.x>=wallAtX || !moveResult) {
       if(partialMove) this.x+=50; // Wall stops an attempted 10-foot Push after 2.5 feet.
       return false;
     }
@@ -249,7 +249,7 @@ async function run(){
   const beforeMoves=moveCalls.length;
   await js("onNativeAttack")([{options:{mastery:"push",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
   assert.equal(dialogs.at(-1),"Push Mastery — Move Target","Attacking player receives Push dialog");
-  assert.equal(moveCalls.length,beforeMoves+1,"Player confirmation performs a real native move");
+  assert.equal(moveCalls.length,beforeMoves+2,"10-foot Push uses two native 5-foot moves");
   assert.equal(socketCalls.at(-1).name,"resolveMastery","Player goes through SocketLib");
   assert.equal(socketCalls.at(-1).payload.feet,10,"Selected Push distance passed to GM");
   assert.equal(moveCalls.at(-1).position.forced,undefined,"No obsolete forced waypoint flag");
@@ -259,6 +259,16 @@ async function run(){
   assert.equal(moveCalls.at(-1).options.constrainOptions.ignoreTokens,undefined,"No invented token-collision option");
   assert.ok(snapCalls.length,"Use native TokenDocument snapping rather than generic grid snapping");
   assert.equal(targetToken.document.x,300,"Target moved exactly two squares by GM native move");
+  // One clear square followed by a wall: never reject both squares.
+  targetToken.document.x=100;targetToken.document.y=0;
+  wallAtX=200;
+  const firstStep=moveCalls.length;
+  const wallResult=await js("pushToken")(mainToken,targetToken,10);
+  assert.equal(wallResult.ok,true,"10-foot Push retains its first legal square when second is blocked");
+  assert.equal(wallResult.reason,"partially-moved","Wall-blocked second square reports partial movement");
+  assert.equal(targetToken.document.x,200,"Token stops at wall and never passes through");
+  assert.equal(moveCalls.length,firstStep+2,"Both steps use the same native wall-constrained engine");
+  wallAtX=null;
   selection=5;
   moveResult=false;
   targetToken.document.x=100;
