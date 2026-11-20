@@ -259,35 +259,32 @@ async function run(){
   assert.equal(socketCalls.at(-1).name,"resolveMastery","Player uses authenticated GM socket");
   assert.equal(socketCalls.at(-1).payload.feet,10,"Player's requested distance is preserved");
   assert.equal(socketCalls.at(-1).payload.sourceTokenUuid,mainToken.document.uuid,"Attack source token is preserved");
-  assert.equal(moveCalls.at(-1).position.snapped,true,"Movement sends native snapped waypoint");
+  assert.equal(moveCalls.at(-1).position.action,"walk","Push uses ordinary Foundry movement");
   assert.equal(moveCalls.at(-1).options.constrainOptions.ignoreWalls,false,"Core wall collision is always enabled");
   assert.equal(moveCalls.at(-1).options.constrainOptions.ignoreCost,true,"Forced movement does not use movement budget");
-  assert.ok(snapCalls.length,"Uses Foundry's TokenDocument snapping");
+  assert.equal(snapCalls.length,0,"Push never pre-snaps or applies its own scene-grid constraints");
   assert.equal(targetToken.document.x,300,"Unobstructed Push moves 10 feet");
 
-  // Push uses whole grid squares, never fractional displacement or rounding up.
-  // 5ft grid: existing tests above cover 5ft/10ft movement.
-  // 10ft grid: 5ft is impossible; 10ft is exactly one square.
+  // Distances are expressed in real feet; even coarse-grid scenes should
+  // pass the exact position to Foundry without a custom rejection or snap.
   context.canvas.scene.grid.distance=10;
   targetToken.document.x=100;
   selection=5;
   const tenGridMoves=moveCalls.length;
   const tenGridWarn=warnings.length;
   await js("onNativeAttack")([{options:{mastery:"push",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
-  assert.equal(moveCalls.length,tenGridMoves,"5ft Push on 10ft grid never calls Foundry movement");
-  assert.equal(targetToken.document.x,100,"5ft Push never rounds up to one 10ft square");
-  assert.equal(warnings.length,tenGridWarn+1,"5ft Push on 10ft grid displays a toast");
-  assert.ok(warnings.at(-1).includes("10ft per square") && warnings.at(-1).includes("5ft Push"),
-    "Toast explains scene scale exceeds selected Push");
-  selection=10;
-  const tenGridSnaps=snapCalls.length;
-  await js("onNativeAttack")([{options:{mastery:"push",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
-  assert.equal(targetToken.document.x,200,"10ft Push on 10ft grid advances one whole square");
-  assert.equal(moveCalls.length,tenGridMoves+1,"10ft Push issues one native movement");
-  assert.ok(snapCalls.length>tenGridSnaps,"10ft Push uses normal grid snapping");
+  assert.equal(targetToken.document.x,150,"5ft Push uses half a 10ft cell instead of rejecting");
+  assert.equal(moveCalls.length,tenGridMoves+1,"5ft Push is one native movement on 10ft grid");
+  assert.equal(warnings.length,tenGridWarn,"No invented grid-scale failure");
 
-  // Exported Otari scene: 100px cells, 50ft/cell, no scene walls.
-  // Neither 5ft nor 10ft Push can move a whole square on this map.
+  selection=10;
+  targetToken.document.x=100;
+  await js("onNativeAttack")([{options:{mastery:"push",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
+  assert.equal(targetToken.document.x,200,"10ft Push uses one 10ft cell");
+  assert.equal(moveCalls.length,tenGridMoves+2,"10ft Push uses one native movement");
+
+  // 50ft cells, common on overland maps, must also permit a literal 5ft/10ft
+  // movement rather than silently rounding up to a whole 50ft square.
   context.canvas.scene.grid.distance=50;
   for(const feet of [5,10]) {
     selection=feet;
@@ -295,11 +292,10 @@ async function run(){
     const count=moveCalls.length;
     const warningCount=warnings.length;
     await js("onNativeAttack")([{options:{mastery:"push",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
-    assert.equal(targetToken.document.x,100,`Otari ${feet}ft Push never moves a fraction of a square`);
-    assert.equal(moveCalls.length,count,`Otari ${feet}ft Push does not call native movement`);
-    assert.equal(warnings.length,warningCount+1,`Otari ${feet}ft Push displays a toast`);
-    assert.equal(warnings.at(-1),"Push failed as grid scale exceeds 10ft.",
-      "On a grid above 10ft, show the specified Push failure toast");
+    assert.equal(targetToken.document.x,100+(feet/50)*100,
+      "A "+feet+"ft Push on a 50ft grid moves the exact proportional distance");
+    assert.equal(moveCalls.length,count+1,"One native movement per successful Push");
+    assert.equal(warnings.length,warningCount,"No module-side grid rejection");
   }
   context.canvas.scene.grid.distance=5;
   selection=10;
@@ -323,7 +319,7 @@ async function run(){
   await js("onNativeAttack")([{options:{mastery:"push",ability:"dex"},total:20,isSuccess:true}],{subject:activity});
   assert.equal(targetToken.document.x,100,"Blocked core movement leaves token in place");
   assert.ok(warnings.length>beforeWarnings,"Attacker receives a useful failure warning");
-  assert.ok(warnings.at(-1).includes("blocked-by-movement-engine"),"Warning identifies core rejection");
+  assert.ok(warnings.at(-1).includes("Foundry did not move the token"),"Warning reports native rejection without claiming a wall collision");
   assert.equal(socketCalls.at(-1).payload.feet,5,"5-foot Push travels through the same socket");
 
   // Even if the completed movement is false, committed partial displacement counts.
@@ -338,6 +334,13 @@ async function run(){
   const staleVisual={...targetToken,center:{x:900,y:900}};
   assert.equal(js("center")(staleVisual).x,200,"Uses committed coordinates instead of animated display");
 
+  targetToken.document.x=101;
+  const unsnappedMoves=moveCalls.length;
+  const offGrid=await js("pushToken")(mainToken,targetToken,5);
+  assert.equal(offGrid.ok,true,"Off-grid positions are passed to Foundry without module blocking");
+  assert.equal(targetToken.document.x,201,"Off-grid token retains its relative offset");
+  assert.equal(moveCalls.length,unsnappedMoves+1,"Off-grid Push is one native request");
+  targetToken.document.x=100;
   // Native attack resolution has already validated the hit; never impose
   // a second melee-range restriction on ranged attacks or slightly off-grid hits.
   game.user=gm;
@@ -353,6 +356,7 @@ async function run(){
     assert.ok(targetToken.document.x>x,`Confirmed ${name} hit moves the target`);
   }
   delete item.system.attackType;
+  targetToken.document.x=100;
   game.user=player;
 
   // Linked actors may have multiple tokens. Only an unambiguous attack source is safe.

@@ -1,11 +1,13 @@
 # Kernel's Weapon Mastery — Changelog
 
-## 3.0.2 - Foundry and D&D5e compatibility metadata (20 November 2026)
+## 3.0.2 - Foundry 14.370 / D&D5e 6.1.1 and simplified Push (20 November 2026)
 
-- Updated required and verified versions to Foundry VTT 14.370 and D&D5e 6.1.1.
-- Bumped module and internal version to 3.0.2; refreshed the packaged manifest, download URL, README badges and installation notes.
-- Retains the v3.0.1 native combat implementation, including the Push movement/grid-scale protections and Nick reminder changes. No new combat features or mastery-rule changes in this maintenance release.
-- Syntax and manifest checks cover packaging; full multiplayer combat behaviour should still be checked in a world using the new system versions.
+- Updated the module compatibility, internal version, ZIP download URL, installation notes and badges for Foundry VTT 14.370 and D&D5e 6.1.1.
+- Push: Replaced v3.0.1's preliminary grid snapping and whole-cell restrictions with one direct native token movement request, preserving the selected 5-foot or 10-foot distance. This also supports partial-cell moves on coarse-grid scenes.
+- No custom wall or token collision test is made; Foundry remains responsible for constraining the actual movement. A partial native movement counts as success. Native rejection is reported without falsely attributing it to a particular obstacle.
+- Retained the authenticated SocketLib movement path, actual attacking-token resolution and v3.0.1 Nick and other mastery fixes.
+- Automated tests cover direct movement on 5-, 10- and 50-foot grids, off-grid positioning, Foundry-rejected and partial movement, permissions, and the existing mastery behaviours. Live GM/player verification is still recommended before running a session.
+
 ## 3.0.1 — Native mastery fixes and Push grid-scale handling (31 October 2026)
 
 **Public release.** Packaged module ZIP and installable `module.json` are available under [v3.0.1](https://github.com/questkernel/kernels-weapon-mastery/releases/tag/v3.0.1).

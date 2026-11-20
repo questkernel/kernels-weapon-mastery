@@ -213,60 +213,47 @@ function sizeAllowed(a,b) {
   const y=sizes.indexOf(b?.system?.traits?.size??"med");
   return x>=0 && y>=0 && y<=x+1;
 }
-/** Convert Push distance to WHOLE grid squares. No rounding up.
- */
-function pushSquares(feet) {
-  const gridFeet=unitFeet();
-  if(gridFeet>10) return {ok:false,reason:"grid-scale-exceeds-ten-feet",gridFeet};
-  if(gridFeet>feet) return {ok:false,reason:"grid-scale-exceeds-selected-push",gridFeet};
-  const squares=feet/gridFeet;
-  if(!Number.isInteger(squares)) return {ok:false,reason:"push-not-whole-grid-squares",gridFeet};
-  return {ok:true,squares,gridFeet};
-}
-/** Push the struck token away from the attacking token.
- * Foundry owns wall/terrain constraints and movement completion. No separate
- * collision checks, manual stepping or direct coordinate updates.
+/** Push away from the actual attacking token by the requested distance.
+ * Make one ordinary native Foundry movement request. Foundry, not this module,
+ * decides whether walls/surfaces constrain the path. Do not pre-snap or reject
+ * movement just because the scene's grid represents more than 5 feet.
  */
 async function pushToken(source,target,feet) {
   const rejected=reason=>({ok:false,reason});
   if(!source || !target || ![5,10].includes(Number(feet)))
     return rejected("invalid-movement-request");
-  const grid=pushSquares(Number(feet));
-  if(!grid.ok) return grid;
   const doc=target.document;
   if(typeof doc?.move!=="function") return rejected("movement-api-unavailable");
+
   const origin=center(source), position=center(target);
   if(!origin || !position) return rejected("token-position-unavailable");
   const dx=position.x-origin.x, dy=position.y-origin.y;
   const scale=Math.max(Math.abs(dx),Math.abs(dy));
   if(scale<1) return rejected("tokens-overlap");
-  const distance=grid.squares*gridSize();
+
   const from={x:Number(doc._source?.x??doc.x),y:Number(doc._source?.y??doc.y)};
-  const requested={x:from.x+dx/scale*distance,y:from.y+dy/scale*distance};
-  const snapped=typeof doc.getSnappedPosition==="function";
-  const to=snapped ? doc.getSnappedPosition(requested) : requested;
-  const waypoint={x:Math.round(to.x),y:Math.round(to.y),snapped};
-  if(Math.hypot(waypoint.x-from.x,waypoint.y-from.y)<0.5)
-    return rejected("no-available-grid-displacement");
+  const pixels=Number(feet)/unitFeet()*gridSize();
+  const to={
+    x:Math.round(from.x+dx/scale*pixels),
+    y:Math.round(from.y+dy/scale*pixels)
+  };
+  if(!Number.isFinite(to.x) || !Number.isFinite(to.y))
+    return rejected("invalid-movement-coordinates");
+  if(to.x===from.x && to.y===from.y)
+    return rejected("movement-too-small-for-scene-scale");
+
   try {
-    const completed=await doc.move(waypoint,{
+    // No collision probe, token-overlap test, snap or manual coordinate update.
+    const completed=await doc.move({x:to.x,y:to.y,action:"walk"},{
       constrainOptions:{ignoreWalls:false,ignoreCost:true},
       autoRotate:false,showRuler:false
     });
     const after={x:Number(doc._source?.x??doc.x),y:Number(doc._source?.y??doc.y)};
-    const travelled=Math.hypot(after.x-from.x,after.y-from.y);
-    const moved=completed===true || travelled>0.5;
-    const result={
-      ok:moved,
-      reason:!moved?"blocked-by-movement-engine":completed===true?"moved":"partially-moved"
-    };
-    if(!moved) console.warn("QKWM | Native Push stopped",{
-      targetUuid:doc.uuid,from,requested,to,after,completed,
-      movementState:doc.movement?.state,constrained:doc.movement?.constrained
-    });
-    else debug("Push moved",{from,to,after,completed});
-    return result;
-  }catch(error) {
+    const moved=completed===true || Math.hypot(after.x-from.x,after.y-from.y)>0.5;
+    if(!moved) debug("Foundry declined Push movement",{from,to,after,completed,
+      movementState:doc.movement?.state});
+    return {ok:moved,reason:moved?(completed===true?"moved":"partially-moved"):"movement-declined-by-foundry"};
+  } catch(error) {
     console.error("QKWM | Native Push failed",error);
     return rejected("movement-exception");
   }
@@ -369,12 +356,7 @@ async function requestOperation(ctx,mastery,target,extra={}) {
     return false;
   }
 }
-function pushFailureText(reason,gridFeet,feet) {
-  if(reason==="grid-scale-exceeds-ten-feet") return "Push failed as grid scale exceeds 10ft.";
-  if(reason==="grid-scale-exceeds-selected-push")
-    return `Push failed: the scene grid is ${gridFeet}ft per square, exceeding the selected ${feet}ft Push.`;
-  if(reason==="push-not-whole-grid-squares")
-    return `Push failed: ${feet}ft does not equal a whole number of ${gridFeet}ft grid squares.`;
+function pushFailureText(reason) {
   const reasons={
     "gm-identity-unavailable":"The GM could not verify this request.",
     "actor-weapon-or-target-unavailable-on-gm":"The GM could not resolve the attacker, weapon or target on this scene.",
@@ -390,8 +372,9 @@ function pushFailureText(reason,gridFeet,feet) {
     "movement-api-unavailable":"Foundry's token movement API is unavailable for this target.",
     "token-position-unavailable":"The attacker or target position is unavailable.",
     "tokens-overlap":"The attacker and target occupy the same centre.",
-    "no-available-grid-displacement":"No new grid position is available in the Push direction.",
-    "blocked-by-movement-engine":"Foundry stopped the movement, potentially due to walls, surfaces or another movement restriction.",
+    "invalid-movement-coordinates":"The calculated destination was invalid.",
+    "movement-too-small-for-scene-scale":"The requested Push is too small to move the token on this scene.",
+    "movement-declined-by-foundry":"Foundry did not move the token. Check nearby walls, surfaces, regions or movement restrictions.",
     "movement-exception":"Foundry raised an error while attempting to move the token. Check the GM console.",
     "socketlib-not-initialized":"SocketLib has not initialized.",
     "socketlib-remote-error":"SocketLib could not complete the request on the GM client.",
@@ -649,12 +632,10 @@ async function onNativeAttack(rolls,data,{nickHandled=false}={}) {
       const moved=result?.ok===true;
       await detailCard(ctx.actor,"push",moved
         ?`${label(selectedTarget)} pushed by native Foundry movement (up to ${feet} ft).`
-        :`Push could not move ${label(selectedTarget)}: ${pushFailureText(result?.reason,result?.gridFeet,feet)}`);
+        :`Push could not move ${label(selectedTarget)}: ${pushFailureText(result?.reason)}`);
       if(!moved) {
         console.warn("QKWM | Push rejected", {reason:result?.reason??"unknown",feet});
-        const gridFailure=["grid-scale-exceeds-ten-feet","grid-scale-exceeds-selected-push","push-not-whole-grid-squares"].includes(result?.reason);
-        const message=pushFailureText(result?.reason,result?.gridFeet,feet);
-        ui.notifications?.warn?.(gridFailure ? message : `Push: ${message} [${result?.reason??"unknown"}]`);
+        ui.notifications?.warn?.("Push: "+pushFailureText(result?.reason));
       }
     }
   }else if(mastery==="sap"||mastery==="slow"||mastery==="vex") {

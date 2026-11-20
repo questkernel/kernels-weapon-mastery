@@ -28,7 +28,7 @@ All eight 2024 PHB weapon masteries use **Foundry v14 and D&D5e 6 native APIs**.
 | **Cleave** | On a hit, the attacking player chooses a second eligible creature within 5 feet of the original target and within weapon reach. QuestKernel rolls the extra attack with the actual weapon. **On a hit, a separate D&D5e damage card uses weapon dice only, with no flat damage modifiers**. Critical hits double the dice. Includes allies in the available targets; choosing an ally is entirely voluntary. |
 | **Graze** | On an attack miss, applies the attacking ability modifier (minimum zero) as weapon-type damage. The GM client authorises any change to NPC HP. |
 | **Nick** | Posts an **immediate informational chat reminder** when a mastered Nick weapon attacks, before the ordinary damage dialog—even if no other Light weapon is currently equipped. The player chooses a different Light weapon and target, and rolls it normally. **No weapon choice dialog, second attack roll, damage roll or automatic action use.** Once per combat turn; repeatable for separate attacks outside combat. |
-| **Push** | The attacking player chooses **5 ft**, **10 ft** or **Cancel** after a qualifying hit. The GM client executes a single native, collision-aware token movement. Push uses **whole grid squares only**; incompatible scene scales and blocked movement display an explicit warning instead of silently moving a fraction of a square. |
+| **Push** | On a qualifying hit, the player chooses **5 ft**, **10 ft** or **Cancel**. A single GM-authorised Foundry token move carries out the requested distance, without pre-snapping or module-side collision testing. Foundry retains responsibility for walls and surfaces, including partial or prevented movement. |
 | **Sap** | Applies a native effect imposing disadvantage on the next attack until consumed or expired. |
 | **Slow** | Applies a native Active Effect reducing movement speeds by 10 feet for the effect duration. |
 | **Topple** | Requests the target's Constitution saving throw against 8 + proficiency bonus + attack ability modifier; a failure applies Prone when automatic conditions are enabled. |
@@ -36,17 +36,15 @@ All eight 2024 PHB weapon masteries use **Foundry v14 and D&D5e 6 native APIs**.
 
 ## Push and scene grid scale
 
-A Push must cover **an exact whole number of grid squares**. It never rounds a shorter Push up to a longer distance or moves part of a square.
+After a qualifying hit, the attacker chooses a 5-foot or 10-foot Push. The module calculates a position directly away from the attacker and submits one ordinary movement request to Foundry VTT through an authenticated GM operation.
 
-| Scene grid distance | Push 5 ft | Push 10 ft |
-| --- | --- | --- |
-| **5 ft per square** | 1 square | 2 squares |
-| **10 ft per square** | Rejected with an explanatory toast | 1 square |
-| **Over 10 ft per square** | Rejected | Rejected |
+- No module-side collision check, token-overlap probe or preliminary grid snapping is performed.
+- Movement is measured in scene units, even when a square represents 10 or 50 feet; a 5-foot Push does not become a 10- or 50-foot jump.
+- Foundry's native movement engine still constrains walls, surfaces and other movement restrictions. A partial movement is accepted; a movement rejected by Foundry is reported without claiming a specific wall collision.
+- Push does not teleport a target through walls or create a second coordinate-update fallback.
+- The player is not required to spend movement speed for forced movement.
 
-On a scene using more than 10 ft per square (for example, Otari at **50 ft per square**), the player sees **“Push failed as grid scale exceeds 10ft.”** On a 10-ft grid, attempting a 5-ft Push reports that the chosen distance is smaller than one square. Other grid scales must divide the selected Push distance exactly.
-
-Valid movement is carried out by Foundry's native `TokenDocument.move()`, respecting wall and terrain constraints. If core movement is blocked, the module reports the failure. It does not teleport the token or force movement through walls.
+This approach supersedes the whole-grid restrictions introduced in version 3.0.1.
 
 ## How to enable mastery
 
