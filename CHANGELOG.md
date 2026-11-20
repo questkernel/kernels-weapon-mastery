@@ -1,5 +1,11 @@
 # Kernel's Weapon Mastery — Changelog
 
+## 3.0.2 - Foundry and D&D5e compatibility metadata (20 November 2026)
+
+- Updated required and verified versions to Foundry VTT 14.370 and D&D5e 6.1.1.
+- Bumped module and internal version to 3.0.2; refreshed the packaged manifest, download URL, README badges and installation notes.
+- Retains the v3.0.1 native combat implementation, including the Push movement/grid-scale protections and Nick reminder changes. No new combat features or mastery-rule changes in this maintenance release.
+- Syntax and manifest checks cover packaging; full multiplayer combat behaviour should still be checked in a world using the new system versions.
 ## 3.0.1 — Native mastery fixes and Push grid-scale handling (31 October 2026)
 
 **Public release.** Packaged module ZIP and installable `module.json` are available under [v3.0.1](https://github.com/questkernel/kernels-weapon-mastery/releases/tag/v3.0.1).

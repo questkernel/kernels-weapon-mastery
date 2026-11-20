@@ -2,7 +2,7 @@
  * No external combat automation library. */
 const QKWM = globalThis.KernelsWeaponMastery = globalThis.KernelsWeaponMastery ?? {};
 QKWM.ID = "kernels-weapon-mastery";
-QKWM.VERSION = "3.0.1";
+QKWM.VERSION = "3.0.2";
 QKWM.SOCKET = "module.kernels-weapon-mastery";
 QKWM.MASTERIES = new Set(["cleave", "graze", "nick", "push", "sap", "slow", "topple", "vex"]);
 QKWM.PHB_WEAPON_MASTERIES = Object.freeze({

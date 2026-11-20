@@ -1,8 +1,8 @@
 [![Latest release](https://img.shields.io/github/v/release/questkernel/kernels-weapon-mastery?display_name=tag&style=for-the-badge&color=22C55E)](https://github.com/questkernel/kernels-weapon-mastery/releases/latest)
 [![QuestKernel](https://img.shields.io/badge/QuestKernel-Website-7C3AED?style=for-the-badge&logo=googlechrome&logoColor=white)](https://questkernel.co.uk)
 [![YouTube](https://img.shields.io/badge/YouTube-QuestKernel-EA3323?style=for-the-badge&logo=youtube&logoColor=white)](https://www.youtube.com/@gingergruff)
-[![Foundry VTT](https://img.shields.io/badge/Foundry_VTT-14.369%2B-E97128?style=for-the-badge)](https://foundryvtt.com/)
-[![D&D 5e](https://img.shields.io/badge/D%26D_5e-6.0.6-B22222?style=for-the-badge)](https://github.com/foundryvtt/dnd5e)
+[![Foundry VTT](https://img.shields.io/badge/Foundry_VTT-14.370%2B-E97128?style=for-the-badge)](https://foundryvtt.com/)
+[![D&D 5e](https://img.shields.io/badge/D%26D_5e-6.1.1-B22222?style=for-the-badge)](https://github.com/foundryvtt/dnd5e)
 [![SocketLib](https://img.shields.io/badge/SocketLib-1.1.4%2B-5865F2?style=for-the-badge)](https://github.com/manuelVo/foundryvtt-socketlib)
 [![Midi-QOL](https://img.shields.io/badge/Midi--QOL-Not_Required-178F63?style=for-the-badge)](https://github.com/questkernel/kernels-weapon-mastery#requirements)
 [![Licence](https://img.shields.io/badge/Licence-Free_Use_%7C_Proprietary-64748B?style=for-the-badge)](LICENSE)
@@ -15,8 +15,8 @@ All eight 2024 PHB weapon masteries use **Foundry v14 and D&D5e 6 native APIs**.
 
 ## Requirements
 
-- **Foundry VTT 14.369+**
-- **D&D5e 6.0+** (verified on **6.0.6**)
+- **Foundry VTT 14.370+**
+- **D&D5e 6.1.1+** (verified on **6.1.1**)
 - **SocketLib 1.1.4+** enabled
 - Midi-QOL is **not required or used**.
 - QuestKernel Smart 5e Automation is optional. If enabled, it can open the system's ordinary damage dialog after attacks; Weapon Mastery does not require it.
@@ -79,7 +79,7 @@ For the **latest packaged release**, open Foundry **Add-on Modules → Install M
 
 `https://github.com/questkernel/kernels-weapon-mastery/releases/latest/download/module.json`
 
-Enable SocketLib and Kernel's Weapon Mastery in your D&D5e world. **Latest packaged release: [v3.0.1](https://github.com/questkernel/kernels-weapon-mastery/releases/tag/v3.0.1).** The manifest above fetches the latest GitHub release, including the matching versioned ZIP.
+Enable SocketLib and Kernel's Weapon Mastery in your D&D5e world. **Latest packaged release: [v3.0.2](https://github.com/questkernel/kernels-weapon-mastery/releases/tag/v3.0.2).** The manifest above fetches the latest GitHub release, including the matching versioned ZIP.
 
 For the source and change history, see [main](https://github.com/questkernel/kernels-weapon-mastery/tree/main) and [CHANGELOG.md](CHANGELOG.md). If upgrading from the older Midi-dependent version, Midi-QOL is no longer required by Weapon Mastery. Do not disable Midi-QOL if other modules still depend on it.
 
