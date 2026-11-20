@@ -77,6 +77,7 @@ For the **latest packaged release**, open Foundry **Add-on Modules → Install M
 
 `https://github.com/questkernel/kernels-weapon-mastery/releases/latest/download/module.json`
 
+**Private-repository limitation:** This GitHub repository is currently private. Foundry cannot download the manifest or ZIP from the URL above without authentication, so installing or updating from that URL currently fails. For local testing, manually place the kernels-weapon-mastery folder from the release ZIP into your Foundry user-data Data/modules directory and reload Foundry. The manifest URL can only be used for automatic installation after the release files have a publicly accessible download location.
 Enable SocketLib and Kernel's Weapon Mastery in your D&D5e world. **Latest packaged release: [v3.0.2](https://github.com/questkernel/kernels-weapon-mastery/releases/tag/v3.0.2).** The manifest above fetches the latest GitHub release, including the matching versioned ZIP.
 
 For the source and change history, see [main](https://github.com/questkernel/kernels-weapon-mastery/tree/main) and [CHANGELOG.md](CHANGELOG.md). If upgrading from the older Midi-dependent version, Midi-QOL is no longer required by Weapon Mastery. Do not disable Midi-QOL if other modules still depend on it.
