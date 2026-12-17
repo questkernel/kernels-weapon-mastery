@@ -1,248 +1,27 @@
-QUESTKERNEL WEAPON MASTERY FREE
-SOFTWARE LICENCE AGREEMENT
+# QuestKernel Weapon Mastery – Licence
 
-Version 1.0
-Effective date: 20 July 2026
+Copyright © 2025–2026 Martin Smith trading as QuestKernel. All rights reserved.
 
-Copyright © 2025–2026 Martin Smith trading as QuestKernel.
-All rights reserved.
+## Permitted use
 
-IMPORTANT: PLEASE READ THIS AGREEMENT CAREFULLY.
+Weapon Mastery is free to download, install and use with Foundry Virtual Tabletop, including in commercial and paid gaming sessions.
 
-By downloading, installing, copying or using QuestKernel Weapon Mastery Free,
-you agree to be bound by this Agreement. If you do not agree to these terms,
-do not download, install, copy or use the Software.
+You may feature the module in screenshots, videos, tutorials, reviews and live streams.
 
-1. DEFINITIONS
+## Restrictions
 
-1.1 "QuestKernel", "we", "us" and "our" mean Martin Smith trading as
-QuestKernel.
+You may not redistribute, rehost, sell, modify or incorporate the module or its source code into another product without written permission from QuestKernel.
 
-1.2 "Software" means the QuestKernel Weapon Mastery Free Foundry Virtual
-Tabletop module and all code, scripts, stylesheets, templates, documentation,
-artwork and other files supplied with it, excluding Third-Party Materials.
+Copyright and attribution notices must remain intact.
 
-1.3 "You" and "your" mean the individual or legal entity that downloads,
-installs or uses the Software.
+Third-party materials remain subject to their respective licences.
 
-1.4 "Third-Party Materials" means any software, code, assets, trademarks or
-other materials supplied with, used by or referenced by the Software that are
-owned or licensed by a third party.
+## Disclaimer
 
-2. LICENCE GRANT
+The module is provided free of charge, as is, without warranty. QuestKernel does not guarantee continued compatibility, updates or support.
 
-Subject to your compliance with this Agreement, QuestKernel grants you a
-limited, non-exclusive, worldwide, royalty-free, non-transferable and
-non-sublicensable licence to:
+To the extent permitted by law, QuestKernel accepts no liability for loss or damage arising from its use. Nothing in this licence excludes liability or statutory rights that cannot lawfully be excluded.
 
-a. download, install and use the Software on Foundry Virtual Tabletop
-   installations that you own, administer or are authorised to use;
+## Contact
 
-b. permit players to interact with the Software through the normal operation
-   of a Foundry Virtual Tabletop game hosted or administered by you;
-
-c. use the Software when running personal, charitable or commercial tabletop
-   gaming sessions, including sessions for which you charge a fee;
-
-d. display the Software in screenshots, reviews, tutorials, live streams and
-   recorded actual-play content, including monetised content, provided that
-   you do not distribute the Software or expose substantial source code; and
-
-e. make a reasonable number of backup copies solely for your own use.
-
-The Software is licensed, not sold. No rights are granted except those
-expressly stated in this Agreement.
-
-3. RESTRICTIONS
-
-Except where applicable law expressly permits otherwise, you must not:
-
-a. copy, distribute, publish, upload, mirror, rehost, share or otherwise make
-   the Software available to any other person, whether free of charge or for
-   payment;
-
-b. place the Software or any substantial part of it in a public or private
-   repository for access by another person;
-
-c. sell, rent, lease, sublicense, bundle, assign, transfer or commercially
-   distribute the Software;
-
-d. modify, adapt, translate, merge, port, alter or create derivative works
-   from the Software;
-
-e. reverse engineer, decompile, disassemble or otherwise attempt to derive
-   non-visible source code, except to the limited extent that applicable law
-   gives you a right to do so that cannot be excluded by agreement;
-
-f. incorporate the Software, or a substantial part of it, into another
-   module, application, product, service or commercial offering;
-
-g. provide access to the Software as a hosted service, managed service,
-   software-as-a-service product or similar offering;
-
-h. remove, obscure or alter any copyright, trade mark, attribution, licence
-   or proprietary notice contained in the Software;
-
-i. represent the Software as your own work or imply that you are its author,
-   publisher or authorised distributor; or
-
-j. use the QuestKernel name, logos, artwork or branding in a way that implies
-   sponsorship, endorsement, affiliation or partnership without prior written
-   permission.
-
-Using configuration options, settings, macros or documented extension points
-provided by the Software does not by itself amount to modification under
-clause 3(d).
-
-For clarity, allowing players to connect to your Foundry Virtual Tabletop
-server and use the Software during a game is permitted under clause 2(b) and
-is not redistribution.
-
-4. OWNERSHIP AND INTELLECTUAL PROPERTY
-
-4.1 QuestKernel and its licensors retain all right, title and interest in and
-to the Software, including all copyright and other intellectual property
-rights.
-
-4.2 Making the Software available without charge does not place it in the
-public domain, make it open source or grant any right to redistribute, modify
-or reuse it except as expressly permitted by this Agreement.
-
-4.3 All rights not expressly granted are reserved.
-
-5. THIRD-PARTY MATERIALS
-
-5.1 Third-Party Materials remain subject to their own licence terms. Where
-those terms conflict with this Agreement, the third-party terms apply only to
-the relevant Third-Party Materials.
-
-5.2 Nothing in this Agreement grants you rights in any third-party product,
-trade mark, game system, rulebook, artwork or other material beyond the rights
-granted by its owner.
-
-5.3 Foundry Virtual Tabletop and related names and marks are the property of
-Foundry Gaming LLC. QuestKernel is not affiliated with, sponsored by or
-endorsed by Foundry Gaming LLC unless expressly stated otherwise.
-
-6. UPDATES, COMPATIBILITY AND SUPPORT
-
-6.1 QuestKernel may, but is not required to, provide updates, fixes,
-compatibility changes, documentation or support.
-
-6.2 The Software may depend on particular versions of Foundry Virtual Tabletop,
-game systems or other modules. QuestKernel does not guarantee continued
-compatibility with future or altered versions of any third-party software.
-
-6.3 Any update or new version may be supplied under this Agreement or under
-new licence terms presented with that update or version. This version of the
-Agreement continues to govern the copy of the Software with which it was
-supplied.
-
-7. TERMINATION
-
-7.1 This Agreement begins when you first download, install, copy or use the
-Software and continues while you comply with it.
-
-7.2 Your licence terminates automatically if you materially breach this
-Agreement and, where the breach is capable of remedy, fail to remedy it within
-14 days after receiving written notice from QuestKernel.
-
-7.3 QuestKernel may terminate the licence immediately where the breach
-involves unauthorised distribution, sale, sublicensing, public release,
-removal of ownership notices or deliberate infringement of intellectual
-property rights.
-
-7.4 On termination, you must stop using the Software and delete all copies in
-your possession or control, except copies that applicable law requires you to
-retain.
-
-7.5 Clauses concerning ownership, restrictions, disclaimers, liability and
-general legal terms continue after termination where their nature requires.
-
-8. DISCLAIMER
-
-8.1 The Software is supplied free of charge on an "as is" and "as available"
-basis.
-
-8.2 To the fullest extent permitted by law, QuestKernel gives no express or
-implied warranty that the Software will be uninterrupted, secure, error-free,
-compatible with every configuration, suitable for a particular purpose or
-free from data loss or other defects.
-
-8.3 You are responsible for maintaining appropriate backups and for testing
-the Software in a safe environment before using it with important worlds,
-data or live games.
-
-8.4 Nothing in this Agreement affects any statutory right or remedy that
-applicable law does not permit to be excluded or restricted.
-
-9. LIMITATION OF LIABILITY
-
-9.1 Nothing in this Agreement excludes or limits liability for:
-
-a. death or personal injury caused by negligence;
-
-b. fraud or fraudulent misrepresentation; or
-
-c. any other liability that cannot lawfully be excluded or limited.
-
-9.2 Subject to clause 9.1, and to the fullest extent permitted by law,
-QuestKernel is not liable for any indirect or consequential loss, loss of
-profits, revenue, business, opportunity, goodwill, anticipated savings, data
-or use, or for interruption to games, servers or services arising from or
-connected with the Software.
-
-9.3 Subject to clause 9.1, QuestKernel's total aggregate liability arising
-from or connected with the Software or this Agreement will not exceed the
-greater of:
-
-a. the amount you paid directly to QuestKernel for the Software during the
-   12 months before the event giving rise to the claim; and
-
-b. £10.
-
-9.4 This clause applies whether liability arises in contract, tort (including
-negligence), breach of statutory duty, misrepresentation or otherwise.
-
-10. GENERAL TERMS
-
-10.1 Entire agreement. This Agreement is the entire agreement between you and
-QuestKernel concerning the Software and replaces any earlier licence terms
-for the same copy of the Software, except for any separate written agreement
-signed by QuestKernel.
-
-10.2 No waiver. A delay or failure to enforce a right does not waive that
-right.
-
-10.3 Severability. If any provision is found invalid or unenforceable, it will
-be modified to the minimum extent necessary to make it valid and enforceable,
-or removed if modification is not possible. The remaining provisions will
-continue in effect.
-
-10.4 Assignment. You may not assign or transfer this Agreement without prior
-written permission from QuestKernel. QuestKernel may assign its rights and
-obligations as part of a transfer of the relevant business or intellectual
-property.
-
-10.5 Third-party rights. Except for QuestKernel's licensors in relation to
-their own rights, no person who is not a party to this Agreement may enforce
-any term of it under the Contracts (Rights of Third Parties) Act 1999.
-
-10.6 Governing law. This Agreement and any non-contractual dispute or claim
-arising from it are governed by the laws of England and Wales.
-
-10.7 Jurisdiction. The courts of England and Wales have jurisdiction over any
-dispute or claim arising from this Agreement. If you are a consumer, this
-clause does not deprive you of any mandatory protection or right to bring
-proceedings available under the law of the country in which you normally
-reside.
-
-11. CONTACT AND ADDITIONAL PERMISSIONS
-
-Requests for permission to redistribute, modify, integrate, translate,
-publish or otherwise use the Software beyond this Agreement may be sent to
-QuestKernel through:
-
-https://questkernel.co.uk
-
-END OF AGREEMENT
+For additional permissions, visit https://questkernel.co.uk.
