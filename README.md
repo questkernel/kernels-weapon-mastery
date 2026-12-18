@@ -4,7 +4,6 @@
 [![Foundry VTT](https://img.shields.io/badge/Foundry_VTT-14.370%2B-E97128?style=for-the-badge)](https://foundryvtt.com/)
 [![D&D 5e](https://img.shields.io/badge/D%26D_5e-6.1.1-B22222?style=for-the-badge)](https://github.com/foundryvtt/dnd5e)
 [![SocketLib](https://img.shields.io/badge/SocketLib-1.1.4%2B-5865F2?style=for-the-badge)](https://github.com/manuelVo/foundryvtt-socketlib)
-[![Midi-QOL](https://img.shields.io/badge/Midi--QOL-Not_Required-178F63?style=for-the-badge)](https://github.com/questkernel/kernels-weapon-mastery#requirements)
 [![Licence](https://img.shields.io/badge/Licence-Free_Use_%7C_Proprietary-64748B?style=for-the-badge)](LICENSE)
 
 # Kernel's Weapon Mastery
