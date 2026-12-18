@@ -11,15 +11,13 @@
 
 **Standalone, native 2024 D&D 5e weapon masteries for Foundry VTT v14.**
 
-All eight 2024 PHB weapon masteries use **Foundry v14 and D&D5e 6 native APIs**. No Midi-QOL dependency, combat automation framework or Patreon entitlement is required. SocketLib is the only required module; it executes authorised GM-side changes to tokens, HP and Active Effects.
+All eight 2024 PHB weapon masteries use **Foundry v14 and D&D5e 6 native APIs**. SocketLib is a required module as it executes GM-side changes to tokens, HP and Active Effects.
 
 ## Requirements
 
 - **Foundry VTT 14.370+**
 - **D&D5e 6.1.1+** (verified on **6.1.1**)
 - **SocketLib 1.1.4+** enabled
-- Midi-QOL is **not required or used**.
-- QuestKernel Smart 5e Automation is optional. If enabled, it can open the system's ordinary damage dialog after attacks; Weapon Mastery does not require it.
 
 ## The eight masteries
 
@@ -46,19 +44,13 @@ After a qualifying hit, the attacker chooses a 5-foot or 10-foot Push. The modul
 
 This approach supersedes the whole-grid restrictions introduced in version 3.0.1.
 
-## How to enable mastery
-
-For a player character, open the D&D5e sheet's **Configure Weapon Proficiencies → Mastery** controls and select mastered weapon types. Equipping a mastery weapon alone does not grant mastery entitlement. The module recognises base weapon identifiers on named, silvered, enchanted and imported weapon copies.
-
-**NPC mastery is free and optional.** The GM can enable **NPC Weapon Mastery** under the module's world settings; it is off by default.
 
 ## Combat workflow
 
 1. Select the creature you are attacking and roll your normal D&D5e weapon attack.
 2. The module checks your mastery entitlement and the attack result.
 3. Where appropriate, it applies the native effect or opens the **player-side** Cleave/Push choice dialog. Nick posts a chat reminder without interrupting the player.
-4. For targets whose documents players cannot modify, the module uses SocketLib to ask a connected GM client to perform the validated change. No GM prompt is required.
-5. D&D5e produces the normal attack/damage cards. Cleave has its own separate dice-only secondary damage card.
+4. D&D5e produces the normal attack/damage cards. Cleave has its own separate dice-only secondary damage card.
 
 **Cleave and Nick cooldowns:** once per combat turn, with no frozen out-of-combat timer. Free-play attacks can independently trigger these features.
 
@@ -77,21 +69,17 @@ For the **latest packaged release**, open Foundry **Add-on Modules → Install M
 
 `https://github.com/questkernel/kernels-weapon-mastery/releases/latest/download/module.json`
 
-**Private-repository limitation:** This GitHub repository is currently private. Foundry cannot download the manifest or ZIP from the URL above without authentication, so installing or updating from that URL currently fails. For local testing, manually place the kernels-weapon-mastery folder from the release ZIP into your Foundry user-data Data/modules directory and reload Foundry. The manifest URL can only be used for automatic installation after the release files have a publicly accessible download location.
-Enable SocketLib and Kernel's Weapon Mastery in your D&D5e world. **Latest packaged release: [v3.0.2](https://github.com/questkernel/kernels-weapon-mastery/releases/tag/v3.0.2).** The manifest above fetches the latest GitHub release, including the matching versioned ZIP.
-
-For the source and change history, see [main](https://github.com/questkernel/kernels-weapon-mastery/tree/main) and [CHANGELOG.md](CHANGELOG.md). If upgrading from the older Midi-dependent version, Midi-QOL is no longer required by Weapon Mastery. Do not disable Midi-QOL if other modules still depend on it.
 
 ## Notes and limitations
 
-- The module is intended for D&D5e 2024 weapon mastery mechanics, not blanket combat automation, automatic damage to every attack, or automatic spell targeting.
+- The module is intended for D&D5e 2024 weapon mastery mechanics.
 - Native Foundry token movement respects scene and wall constraints; forced Push can legitimately fail where movement is blocked.
-- The normal attack/damage dialog chain is optionally supplied by **QuestKernel Smart 5e Automation**.
+- The normal attack/damage dialog chain is optionally supplied by **QuestKernel Smart 5e Automation**, or your preferred midi qol application.
 - If a weapon mastery does not activate, first verify actor mastery selection, a visible selected target, and the weapon's actual base item.
 - The GM must be connected for player-triggered NPC document changes.
 
 ## Licence and support
 
-**Free to use**, including NPC masteries and paid GM sessions, under the [QuestKernel Weapon Mastery Free Software Licence Agreement](LICENSE). The repository is public and source-readable, but this is **proprietary free-use software, not MIT or an open-source licence**. Modification, redistribution and derivative works are restricted by the licence. There is no premium NPC extension.
+**Free to use**, including NPC masteries and paid GM sessions, under the [QuestKernel Weapon Mastery Free Software Licence Agreement](LICENSE). The repository is public and source-readable, but this is **proprietary free-use software, not MIT or an open-source licence**. Modification, redistribution and derivative works are restricted by the licence.
 
 Issues: https://github.com/questkernel/kernels-weapon-mastery/issues
